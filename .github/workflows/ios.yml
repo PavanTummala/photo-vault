@@ -1,0 +1,29 @@
+name: iOS build (unsigned simulator)
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+
+# Least-privilege token; no third-party actions beyond checkout.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for iOS Simulator (unsigned compile check)
+        run: |
+          xcodebuild \
+            -project ios/PhotoVault.xcodeproj \
+            -scheme PhotoVault \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO \
+            build
