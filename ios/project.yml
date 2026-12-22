@@ -9,7 +9,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      - PhotoVault
+      - PhotoVault  # includes Resources/Fonts (OFL Italiana + Cormorant Garamond)
     info:
       path: PhotoVault/Info.plist
     entitlements:

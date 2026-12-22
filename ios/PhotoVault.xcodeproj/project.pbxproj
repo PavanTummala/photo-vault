@@ -13,6 +13,11 @@
 		8821F4470F581B5091F802CB /* DetailViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AE011456EC1F389CA36DA84 /* DetailViews.swift */; };
 		56C8E34B0C2D15D863D0E573 /* VaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C189D049F0F4BFE75361F916 /* VaultView.swift */; };
 		A1B2C3D4E5F60718293A4B5C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F60718293A4B5C6D /* Theme.swift */; };
+		F001A2B3C4D5E6F708192A3B /* Italiana-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F101A2B3C4D5E6F708192A3B /* Italiana-Regular.ttf */; };
+		F002A2B3C4D5E6F708192A3B /* CormorantGaramond.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F102A2B3C4D5E6F708192A3B /* CormorantGaramond.ttf */; };
+		F003A2B3C4D5E6F708192A3B /* CormorantGaramond-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F103A2B3C4D5E6F708192A3B /* CormorantGaramond-Italic.ttf */; };
+		F004A2B3C4D5E6F708192A3B /* OFL-Italiana.txt in Resources */ = {isa = PBXBuildFile; fileRef = F104A2B3C4D5E6F708192A3B /* OFL-Italiana.txt */; };
+		F005A2B3C4D5E6F708192A3B /* OFL-CormorantGaramond.txt in Resources */ = {isa = PBXBuildFile; fileRef = F105A2B3C4D5E6F708192A3B /* OFL-CormorantGaramond.txt */; };
 		7C52592CFB298BEFDC580235 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 86DB401A1FF26505D9025321 /* Assets.xcassets */; };
 		7929B96C29300C0B498862EB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D721540D23CA53B4AA267A25 /* PrivacyInfo.xcprivacy */; };
 		5AF381D017718C30DE388734 /* PhotoVaultApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoVaultApp.swift; sourceTree = "<group>"; };
@@ -28,6 +33,11 @@
 		4AE011456EC1F389CA36DA84 /* DetailViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailViews.swift; sourceTree = "<group>"; };
 		B2C3D4E5F60718293A4B5C6D /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		C189D049F0F4BFE75361F916 /* VaultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultView.swift; sourceTree = "<group>"; };
+		F101A2B3C4D5E6F708192A3B /* Italiana-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Italiana-Regular.ttf; sourceTree = "<group>"; };
+		F102A2B3C4D5E6F708192A3B /* CormorantGaramond.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = CormorantGaramond.ttf; sourceTree = "<group>"; };
+		F103A2B3C4D5E6F708192A3B /* CormorantGaramond-Italic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = CormorantGaramond-Italic.ttf; sourceTree = "<group>"; };
+		F104A2B3C4D5E6F708192A3B /* OFL-Italiana.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL-Italiana.txt; sourceTree = "<group>"; };
+		F105A2B3C4D5E6F708192A3B /* OFL-CormorantGaramond.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL-CormorantGaramond.txt; sourceTree = "<group>"; };
 		F5BF48AA40CAD7891EB709FC /* PhotoVault.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhotoVault.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB5D8E872B7D45C0EFD70B64 /* PhotoVault */ = {
 			isa = PBXGroup;
@@ -42,6 +52,7 @@
 				B6510251B6482D8135DC821F /* Security */,
 				28A008544C936628384F2DAC /* Storage */,
 				38DF21AEF4612506D6BE5CBE /* Views */,
+				F200A2B3C4D5E6F708192A3B /* Resources */,
 			);
 			path = PhotoVault;
 			sourceTree = "<group>";
@@ -97,6 +108,26 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		F200A2B3C4D5E6F708192A3B /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				F300A2B3C4D5E6F708192A3B /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		F300A2B3C4D5E6F708192A3B /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				F101A2B3C4D5E6F708192A3B /* Italiana-Regular.ttf */,
+				F102A2B3C4D5E6F708192A3B /* CormorantGaramond.ttf */,
+				F103A2B3C4D5E6F708192A3B /* CormorantGaramond-Italic.ttf */,
+				F104A2B3C4D5E6F708192A3B /* OFL-Italiana.txt */,
+				F105A2B3C4D5E6F708192A3B /* OFL-CormorantGaramond.txt */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
 		547D009064F7C3F13BEF3460 /* Products */ = {isa = PBXGroup; children = (F5BF48AA40CAD7891EB709FC /* PhotoVault.app */,); name = Products; sourceTree = "<group>"; };
 		B9340614599AB78F485950C7 = {isa = PBXGroup; children = (BB5D8E872B7D45C0EFD70B64 /* PhotoVault */, 547D009064F7C3F13BEF3460 /* Products */,); sourceTree = "<group>"; };
 		42AEFBAE01D2DFD981F7DA7D /* PhotoVault */ = {
@@ -112,7 +143,7 @@
 		};
 		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {42AEFBAE01D2DFD981F7DA7D = {CreatedOnToolsVersion = 15.0; }; }; }; buildConfigurationList = A2501B56D7B8BB2DD22282D8; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = B9340614599AB78F485950C7; productRefGroup = 547D009064F7C3F13BEF3460; projectDirPath = ""; projectRoot = ""; targets = (42AEFBAE01D2DFD981F7DA7D /* PhotoVault */,); };
 		F2AB5FB218DA8B84623F4557 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB558F7ECD4855BE88974A51, 4BDC23E7A23E4DA0E82F9D15, 96BEBC22644CDE7518AF5D4B, 18095AC2B5E67620A7E0D77C, B687BE64DAB69C2D5161BFA9, 5B32F63A755614240430466D, 8821F4470F581B5091F802CB, 56C8E34B0C2D15D863D0E573, A1B2C3D4E5F60718293A4B5C,); runOnlyForDeploymentPostprocessing = 0; };
-		55B558C7EF820E6E00E5993B /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (7C52592CFB298BEFDC580235, 7929B96C29300C0B498862EB,); runOnlyForDeploymentPostprocessing = 0; };
+		55B558C7EF820E6E00E5993B /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (7C52592CFB298BEFDC580235, 7929B96C29300C0B498862EB, F001A2B3C4D5E6F708192A3B, F002A2B3C4D5E6F708192A3B, F003A2B3C4D5E6F708192A3B, F004A2B3C4D5E6F708192A3B, F005A2B3C4D5E6F708192A3B,); runOnlyForDeploymentPostprocessing = 0; };
 		2D53B50AE2273FABAAF8B8FA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {

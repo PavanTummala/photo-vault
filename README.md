@@ -138,18 +138,23 @@ library.vault                  (stored ZIP, chunks independently readable)
 
 Native SwiftUI app in [`ios/`](ios/) — Face ID lock, AES-256-GCM encrypted
 vault, face search, region tile viewer, video proxy/storyboard preview.
-**Zero third-party dependencies, no network code, no analytics** — see
+**Zero third-party code dependencies, no network code, no analytics** — see
 [SECURITY.md](SECURITY.md) for the threat model and guarantees, and
 [docs/IOS.md](docs/IOS.md) for exact step-by-step instructions to build
 and install it on your iPhone (free Xcode route, TestFlight, App Store).
 
 ## Design
 
-Minimal, artistic, surreal — a quiet gallery at dusk. Rothko color fields,
-a Magritte floating orb and arch-masked thumbnails, Dalí soft forms,
-Hokusai ink blues, Klimt gold hairlines; serif display type and
-letterspaced gallery captions. One motif per screen, negative space over
-decoration. Rationale, palette, and do/don't: [docs/DESIGN.md](docs/DESIGN.md).
+Extremely minimal, artistic, surreal — an empty gallery, one painting
+per wall. No tab bar, no icons, no cards: a vast Rothko color field, one
+enormous word, one gold hairline, one floating Magritte orb, and
+photographs hung as arch windows with museum captions ("N° 01 — 2026").
+Typography is the wow: bundled **Italiana** (ultra-minimal high-fashion
+serif) for giant lowercase display words and **Cormorant Garamond Light /
+Italic** for body text — both SIL OFL assets with licenses included, not
+code dependencies, never fetched at runtime. Navigation and actions are
+words only (`add · people · lock`). Rationale, palette, and do/don't:
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Honest limits
 

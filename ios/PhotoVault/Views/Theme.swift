@@ -1,50 +1,93 @@
 import SwiftUI
+import UIKit
 
-/// Photo Vault design language: a quiet gallery at dusk.
+/// Photo Vault design language: an empty gallery, one painting per wall.
 ///
-/// Minimal, artistic, surreal — one motif per screen, borrowed from
-/// painting rather than from other apps:
-/// - Rothko: soft-edged fields of color as backgrounds
+/// Extreme minimalism, artistic and surreal — borrowed from painting,
+/// never from other apps:
+/// - Rothko: vast soft-edged fields of color, almost nothing on them
 /// - Magritte: a single floating orb, an arch doorway, a horizon line
-/// - Dalí: soft, melting blob forms
+/// - Dalí: one soft melting form
 /// - Hokusai: deep ink blues
-/// - Klimt: restrained muted-gold accents and hairlines
+/// - Klimt: a single muted-gold hairline
+///
+/// Typography is the wow: **Italiana** (ultra-minimal high-fashion serif,
+/// hairline strokes, enormous lowercase words) for display, and
+/// **Cormorant Garamond Light / Light Italic** for elegant body text.
+/// Both are bundled OFL assets (Resources/Fonts, licenses included) —
+/// not code dependencies, never fetched at runtime. If a font file is
+/// missing, every call falls back gracefully to the system serif.
 /// See docs/DESIGN.md. Presentation only — no behavior lives here.
 enum Theme {
     // Palette
     static let ink = Color(red: 0.043, green: 0.063, blue: 0.149)       // #0B1026
     static let inkDeep = Color(red: 0.027, green: 0.039, blue: 0.098)   // #070A19
     static let bone = Color(red: 0.929, green: 0.902, blue: 0.855)      // #EDE6DA
-    static let boneDim = Color(red: 0.929, green: 0.902, blue: 0.855).opacity(0.62)
+    static let boneDim = Color(red: 0.929, green: 0.902, blue: 0.855).opacity(0.55)
     static let gold = Color(red: 0.788, green: 0.635, blue: 0.153)      // #C9A227
     static let teal = Color(red: 0.180, green: 0.420, blue: 0.439)      // #2E6B70
     static let dusk = Color(red: 0.243, green: 0.196, blue: 0.373)      // #3E325F
 
-    // Type: New York serif for display, system sans for body.
-    static func display(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .light, design: .serif)
+    // Bundled OFL fonts (PostScript names; see Info.plist UIAppFonts).
+    private static let italiana = "Italiana-Regular"
+    private static let cormorant = "CormorantGaramond-Light"
+    private static let cormorantItalic = "CormorantGaramond-LightItalic"
+
+    private static func custom(_ name: String, _ size: CGFloat) -> Font {
+        // Graceful fallback: a missing font asset must never break the app.
+        if UIFont(name: name, size: size) != nil {
+            return .custom(name, size: size)
+        }
+        return .system(size: size, weight: .light, design: .serif)
     }
-    static func label(_ size: CGFloat = 11) -> Font {
-        .system(size: size, weight: .medium, design: .default)
+
+    /// Giant Italiana display word — lowercase, hairline, unforgettable.
+    static func display(_ size: CGFloat) -> Font { custom(italiana, size) }
+    /// Cormorant Garamond Light body text.
+    static func body(_ size: CGFloat = 19) -> Font { custom(cormorant, size) }
+    /// Cormorant Garamond Light Italic — whispers, captions, asides.
+    static func italic(_ size: CGFloat = 18) -> Font { custom(cormorantItalic, size) }
+    /// Tiny letterspaced wall-label type (system sans, deliberately plain
+    /// so the serif voices stay the only ornament).
+    static func label(_ size: CGFloat = 10) -> Font {
+        .system(size: size, weight: .regular, design: .default)
     }
 }
 
-/// Letterspaced small-caps label, like a gallery wall caption.
+/// Museum wall label: tiny, letterspaced, uppercase. The only caption
+/// style in the app — e.g. "N° 01 — 2026".
 struct GalleryLabel: View {
     let text: String
-    var color: Color = Theme.gold
+    var color: Color = Theme.boneDim
     var body: some View {
         Text(text.uppercased())
             .font(Theme.label())
-            .tracking(3)
+            .tracking(4)
             .foregroundStyle(color)
     }
 }
 
-/// Thin gold rule — the only divider the app uses.
+/// One gold hairline. The only divider, the only frame, the horizon.
 struct Hairline: View {
     var body: some View {
-        Rectangle().fill(Theme.gold.opacity(0.45)).frame(height: 0.5)
+        Rectangle().fill(Theme.gold.opacity(0.5)).frame(height: 0.5)
+    }
+}
+
+/// Text-only action: a letterspaced word, no box, no icon, no fill.
+/// The whole interface is words on a color field.
+struct WordButtonStyle: ButtonStyle {
+    var color: Color = Theme.bone
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.label(11))
+            .tracking(4)
+            .textCase(.uppercase)
+            .foregroundStyle(color)
+            .padding(.vertical, 14)          // ≥44pt touch target
+            .padding(.horizontal, 6)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.4 : 1)
     }
 }
 
@@ -91,76 +134,66 @@ struct SoftBlobShape: Shape {
     }
 }
 
-/// Rothko field background: layered soft gradients, one floating orb,
-/// one horizon line. Deliberately still — no animation competing with
-/// the photographs.
+/// The floating orb (Magritte): one pale sphere, unexplained, drifting
+/// almost imperceptibly. Still under Reduce Motion.
+struct FloatingOrb: View {
+    var diameter: CGFloat = 72
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+
+    var body: some View {
+        Circle()
+            .fill(RadialGradient(colors: [Theme.bone, Theme.bone.opacity(0.15)],
+                                 center: .init(x: 0.35, y: 0.32),
+                                 startRadius: 2, endRadius: diameter * 0.75))
+            .frame(width: diameter, height: diameter)
+            .offset(y: drift ? -9 : 9)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) {
+                    drift = true
+                }
+            }
+    }
+}
+
+/// Rothko field: vast, soft, nearly empty. Two feathered color fields,
+/// one horizon hairline. Nothing else — the emptiness is the design.
 struct SurrealBackground: View {
-    var showOrb: Bool = true
+    var showOrb: Bool = false
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [Theme.ink, Theme.inkDeep],
                            startPoint: .top, endPoint: .bottom)
-            // Soft color fields with feathered edges.
             Ellipse()
-                .fill(Theme.dusk.opacity(0.55))
-                .frame(width: 520, height: 340)
-                .blur(radius: 90)
-                .offset(x: -140, y: -260)
+                .fill(Theme.dusk.opacity(0.5))
+                .frame(width: 560, height: 380)
+                .blur(radius: 110)
+                .offset(x: -150, y: -290)
             Ellipse()
-                .fill(Theme.teal.opacity(0.38))
-                .frame(width: 460, height: 300)
-                .blur(radius: 100)
-                .offset(x: 160, y: 300)
-            Ellipse()
-                .fill(Theme.gold.opacity(0.14))
-                .frame(width: 300, height: 200)
-                .blur(radius: 80)
-                .offset(x: 120, y: -120)
+                .fill(Theme.teal.opacity(0.32))
+                .frame(width: 500, height: 330)
+                .blur(radius: 120)
+                .offset(x: 170, y: 330)
             if showOrb {
-                // Magritte's floating object: one pale orb, unexplained.
-                Circle()
-                    .fill(RadialGradient(colors: [Theme.bone, Theme.bone.opacity(0.25)],
-                                         center: .init(x: 0.35, y: 0.35),
-                                         startRadius: 2, endRadius: 46))
-                    .frame(width: 54, height: 54)
-                    .offset(x: 118, y: -238)
-                    .opacity(0.9)
+                FloatingOrb().offset(x: 104, y: -250)
             }
-            // Horizon hairline.
             VStack {
                 Spacer()
-                Hairline().opacity(0.5).padding(.bottom, 120)
+                Hairline().opacity(0.45).padding(.bottom, 118)
             }
         }
         .ignoresSafeArea()
     }
 }
 
-/// Floating pill action — the app's only button chrome.
-struct PillButtonStyle: ButtonStyle {
-    var filled: Bool = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.label(12))
-            .tracking(2)
-            .textCase(.uppercase)
-            .foregroundStyle(filled ? Theme.ink : Theme.bone)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 12)
-            .background(filled ? Theme.gold : Theme.bone.opacity(0.08),
-                        in: Capsule())
-            .overlay(Capsule().stroke(Theme.gold.opacity(filled ? 0 : 0.55),
-                                      lineWidth: 0.5))
-            .opacity(configuration.isPressed ? 0.65 : 1)
-    }
-}
-
 extension View {
-    /// Arch-masked thumbnail with a gold hairline frame.
+    /// Arch window floating on the field — hairline frame, no shadow,
+    /// no card. The photograph is the only object.
     func archFramed() -> some View {
         self
             .clipShape(ArchShape())
-            .overlay(ArchShape().stroke(Theme.gold.opacity(0.5), lineWidth: 0.5))
+            .overlay(ArchShape().stroke(Theme.gold.opacity(0.45), lineWidth: 0.5))
     }
 }

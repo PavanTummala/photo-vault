@@ -1,19 +1,59 @@
-# Design — a quiet gallery at dusk
+# Design — an empty gallery, one painting per wall
 
-Photo Vault is minimal, artistic, and surreal. The interface borrows from
-painting, not from other apps: restraint over decoration, generous negative
-space, and **one surreal motif per screen**. The photographs are the art;
-the chrome is the gallery wall.
+Photo Vault is **extremely minimal, artistic, and surreal**. The interface
+borrows from painting, not from other apps. Chrome is stripped to
+near-zero: no tab bar, no icons, no cards, no boxes, no shadows. What
+remains is a vast color field, one enormous word, one hairline, one
+floating object — and the photographs, hung far apart like works in a
+gallery. The emptiness is the design.
+
+## Typography — the wow
+
+Type carries the whole identity, so it had to be unforgettable:
+
+| Voice | Font | Why |
+|---|---|---|
+| Display | **Italiana** | Ultra-minimal high-fashion serif: hairline strokes, tall elegant letterforms, almost no ink. Set lowercase at 76–88pt ("vault", "found"), it reads like a gallery name carved in light. Nothing on iOS looks like it. |
+| Body | **Cormorant Garamond Light** | A Garamond reborn for screens — delicate, literary, quietly luxurious at large sizes. |
+| Whisper | **Cormorant Garamond Light Italic** | Captions and asides ("your photographs, sealed", "nothing here yet. the wall is waiting."). |
+| Wall label | System sans, 10pt, tracking 4, uppercase | Deliberately plain museum captions: "N° 01 — 2026". The only sans in the app, so the serifs stay the ornament. |
+
+Both families are **bundled OFL assets** (`ios/PhotoVault/Resources/Fonts/`,
+SIL Open Font License 1.1, license texts included beside the fonts) —
+not code dependencies, never fetched at runtime; the app still contains
+zero third-party code and zero network code. If a font file is missing,
+every type call falls back gracefully to the system serif. Clones that
+lack the binary font files can fetch them, checksum-verified, with
+`sh ios/fetch-fonts.sh` before building.
 
 ## Inspirations
 
 | Painter | Borrowed | Where |
 |---|---|---|
-| **Rothko** | Soft-edged fields of color | Blurred gradient fields behind every screen |
-| **Magritte** | Floating objects, arch doorways, horizon lines | Pale orb on the lock/vault screens, arch-masked thumbnails, horizon hairline |
-| **Dalí** | Soft melting forms | `SoftBlobShape` — lock screen, empty state, privacy shield |
+| **Rothko** | Vast soft-edged fields of color | The near-empty background of every screen |
+| **Magritte** | Floating object, arch doorway, horizon | One pale orb drifting almost imperceptibly; arch-window photographs; one horizon hairline |
+| **Dalí** | Soft melting form | `SoftBlobShape` — the empty state |
 | **Hokusai** | Deep ink blues | Ink-navy ground `#0B1026` |
-| **Klimt** | Muted gold accents | Hairlines, labels, the single filled action |
+| **Klimt** | Muted gold | A single hairline; the one gold word per screen |
+
+## Extreme-minimal rules
+
+1. **One word is the header.** "vault" / "found" in Italiana at 76pt,
+   a 56pt gold hairline beneath. No navigation title, ever.
+2. **Navigation is words.** `add · people · lock` — letterspaced text at
+   the foot of the wall. No tab bar, no SF Symbols, no icons anywhere.
+3. **Actions are words.** `enter`, `share`, `verify`, `delete original`.
+   No pills, no fills, no borders. Pressed state is a fade, nothing more.
+4. **Photographs are arch windows** floating on the field, two per row
+   with 34pt gutters and 44pt of air between rows, each captioned like a
+   museum label: "N° 01 — 2026" (films: "N° 02 — film, 2026").
+5. **One surreal motif per screen.** Lock: the orb. Vault: the orb,
+   small, top-right. Empty: the melting form. Detail: nothing — the
+   photograph alone on the field.
+6. **Motion is a breath.** The orb drifts ±9pt over 7 seconds,
+   autoreversing — and is perfectly still under Reduce Motion.
+7. **Statistics whisper.** One wall-label line ("12 works · 2.1 GB →
+   512 MB"), never a dashboard.
 
 ## Palette
 
@@ -22,48 +62,27 @@ the chrome is the gallery wall.
 | `ink` | `#0B1026` | Ground |
 | `inkDeep` | `#070A19` | Ground gradient floor |
 | `bone` | `#EDE6DA` | Primary text, orb |
-| `boneDim` | bone @ 62% | Secondary text |
-| `gold` | `#C9A227` | Accents, hairlines, primary pill |
+| `boneDim` | bone @ 55% | Secondary text, wall labels |
+| `gold` | `#C9A227` | Hairline, the one gold word |
 | `teal` | `#2E6B70` | Dusty teal color field |
 | `dusk` | `#3E325F` | Violet color field, placeholders |
 
 Dark only, gallery-like. No pure black, no pure white, no saturated UI blue.
 
-## Typography
+## Screens
 
-- **Display:** system serif (New York), light weight — titles like wall text.
-- **Body:** system sans, light, generous line spacing.
-- **Labels:** 11pt medium, uppercase, tracking 3 — gallery captions
-  ("AN ENCRYPTED GALLERY", "FACE ID · AES-256 · NO NETWORK").
-
-## Motifs & components (`ios/PhotoVault/Views/Theme.swift`)
-
-- `SurrealBackground` — Rothko fields + one floating orb + horizon hairline.
-  Deliberately still; animation never competes with photographs.
-- `ArchShape` / `archFramed()` — Magritte arch mask + gold hairline frame
-  on thumbnails and storyboard frames; portrait 0.78 aspect in the grid.
-- `SoftBlobShape` — Dalí form for lock, empty state, privacy shield.
-- `PillButtonStyle` — the only button chrome: letterspaced uppercase pill,
-  gold-filled for the one primary action, hairline outline otherwise.
-- `GalleryLabel`, `Hairline` — captions and the sole divider.
-- Minimal chrome: transparent navigation bars, thin gold toolbar icons,
-  floating pill import progress, generous padding (24pt grid margins).
+- **Lock:** almost empty — floating orb, "vault" at 88pt, hairline,
+  italic whisper, the word `enter`. Face ID still unlocks automatically.
+- **Vault:** giant "vault", arch windows with museum captions, word
+  navigation. Search results retitle the wall "found".
+- **Photograph / Film:** the work alone on the field; word actions
+  beneath; storyboard frames as plain hairline rectangles.
 
 ## Do / Don't
 
+- **Do** remove before adding. If a screen feels empty, it is correct.
 - **Do** keep one motif per screen; let negative space do the work.
-- **Do** let the photo be the brightest thing on screen.
-- **Don't** add cards, shadows, badges, gradients on buttons, or emoji.
-- **Don't** animate the background or orb.
-- **Don't** introduce new colors; extend the palette table first.
+- **Don't** add icons, cards, shadows, badges, pills, or emoji.
+- **Don't** introduce new colors or typefaces; extend this document first.
 - **Don't** trade legibility for mood: bone on ink stays high-contrast,
-  touch targets stay ≥44pt, Dynamic Type is respected for body text.
-
-## Screens
-
-- **Lock:** arch doorway outline, soft blob inside it, serif title,
-  gold Unlock pill. The vault as a sealed room in a painting.
-- **Vault:** arch-framed grid over color fields, orb top-right, storage
-  caption in letterspaced label type.
-- **Photograph / Film:** near-empty stage, pill actions, arch storyboard
-  frames; preview first, decode on share.
+  word actions keep ≥44pt touch targets, Reduce Motion is respected.

@@ -17,6 +17,7 @@ You need: a Mac, your iPhone, a USB cable, and any Apple ID (free).
 2. **Clone the repo** in Terminal:
    ```bash
    git clone https://github.com/PavanTummala/photo-vault.git
+   sh photo-vault/ios/fetch-fonts.sh   # bundled OFL fonts, checksum-verified (no-op if already present)
    cd photo-vault
    ```
 3. **Open the project:** double-click `ios/PhotoVault.xcodeproj`

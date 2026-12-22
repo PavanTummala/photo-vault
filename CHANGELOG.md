@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-23 (design, extreme minimal)
+- Pushed the iOS design much further: chrome stripped to near-zero —
+  no tab bar, icons, cards, or pills. One enormous lowercase word per
+  screen, one gold hairline, one floating orb, arch-window photographs
+  with museum captions ("N° 01 — 2026"), word-only navigation/actions
+  (add · people · lock), slow orb drift respecting Reduce Motion.
+- Unique wow typography: bundled Italiana (display) + Cormorant
+  Garamond Light/Italic (body), SIL OFL 1.1 with licenses included in
+  ios/PhotoVault/Resources/Fonts/; graceful serif fallback if missing;
+  ios/fetch-fonts.sh fetches them checksum-verified for clones lacking
+  the binary assets. Zero third-party code and no network code remain.
+  Presentation only; functionality and security unchanged.
+
 ## 2026-12-23 (design)
 - Surreal minimal redesign of the iOS app: Rothko color-field backgrounds,
   Magritte orb + arch-masked thumbnails, Dalí soft-blob motif, ink/bone/

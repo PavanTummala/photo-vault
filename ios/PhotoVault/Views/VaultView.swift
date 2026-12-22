@@ -2,6 +2,9 @@ import Photos
 import PhotosUI
 import SwiftUI
 
+/// The gallery wall: one giant word, arch windows floating on a color
+/// field, museum captions, and navigation made only of words.
+/// No tab bar, no icons, no cards, no chrome.
 struct VaultView: View {
     @EnvironmentObject private var store: VaultStore
     @EnvironmentObject private var lock: LockManager
@@ -15,50 +18,14 @@ struct VaultView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                SurrealBackground()
-                Group {
-                if let results = searchResults {
-                    grid(items: results.map(\.item), emptyText: "No matches in the vault.")
-                } else {
-                    grid(items: store.items,
-                         emptyText: "Your vault is empty.\nImport photos or videos to encrypt them here.")
-                }
+                SurrealBackground(showOrb: true)
+                VStack(spacing: 0) {
+                    header
+                    grid(items: searchResults?.map(\.item) ?? store.items)
+                    footer
                 }
             }
-            .navigationTitle(searchResults == nil ? "Vault" : "Matches")
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    if searchResults != nil {
-                        Button("Clear search") { searchResults = nil }
-                    }
-                    Button { lock.lock() } label: { Image(systemName: "lock").foregroundStyle(Theme.gold) }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showSearchPicker = true } label: {
-                        Image(systemName: "person.crop.circle").foregroundStyle(Theme.gold)
-                    }
-                    Button { showImporter = true } label: {
-                        Image(systemName: "plus").foregroundStyle(Theme.gold)
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if importer.isImporting {
-                    ProgressView(importer.progressText)
-                        .tint(Theme.gold)
-                        .foregroundStyle(Theme.bone)
-                        .padding()
-                        .background(Theme.ink.opacity(0.85), in: Capsule())
-                        .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 0.5))
-                } else if !store.items.isEmpty {
-                    Text("\(store.items.count) items · \(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) in vault")
-                        .font(Theme.label(10))
-                        .tracking(2)
-                        .foregroundStyle(Theme.boneDim)
-                        .padding(8)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .photosPicker(isPresented: $showImporter, selection: $picked,
                           matching: .any(of: [.images, .videos]),
                           photoLibrary: .shared())
@@ -83,45 +50,109 @@ struct VaultView: View {
             } message: {
                 Text(store.lastError ?? "")
             }
+            .navigationDestination(for: VaultItem.self) { item in
+                if item.kind == .photo {
+                    PhotoDetailView(item: item)
+                } else {
+                    VideoDetailView(item: item)
+                }
+            }
         }
     }
 
-    private func grid(items: [VaultItem], emptyText: String) -> some View {
-        ScrollView {
+    // One enormous lowercase word. That is the whole header.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(searchResults == nil ? "vault" : "found")
+                .font(Theme.display(76))
+                .foregroundStyle(Theme.bone)
+            Hairline().frame(width: 56).padding(.top, 2)
+            if searchResults != nil {
+                Text("these faces were inside the blob all along")
+                    .font(Theme.italic(18))
+                    .foregroundStyle(Theme.boneDim)
+                    .padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 28)
+        .padding(.top, 18)
+    }
+
+    private func grid(items: [VaultItem]) -> some View {
+        ScrollView(showsIndicators: false) {
             if items.isEmpty {
-                VStack(spacing: 22) {
+                VStack(spacing: 30) {
                     SoftBlobShape()
                         .fill(Theme.bone.opacity(0.9))
-                        .frame(width: 64, height: 64)
-                    Text(emptyText)
-                        .font(Theme.display(19))
+                        .frame(width: 58, height: 58)
+                    Text(searchResults == nil
+                         ? "nothing here yet.\nthe wall is waiting."
+                         : "no one by that face.")
+                        .font(Theme.italic(21))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.boneDim)
-                        .lineSpacing(6)
-                        .padding(.horizontal, 48)
+                        .lineSpacing(7)
                 }
-                .padding(.top, 110)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 120)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 20)], spacing: 26) {
-                ForEach(items) { item in
+            // Arch windows with vast gutters — two per row, hung far apart.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 34),
+                                GridItem(.flexible(), spacing: 34)],
+                      spacing: 44) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     NavigationLink(value: item) {
-                        ThumbView(item: item)
+                        VStack(spacing: 12) {
+                            ThumbView(item: item)
+                            GalleryLabel(text: caption(index: index, item: item))
+                        }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .padding(.bottom, 40)
+            .padding(.horizontal, 34)
+            .padding(.top, 36)
+            .padding(.bottom, 48)
         }
         .scrollContentBackground(.hidden)
-        .navigationDestination(for: VaultItem.self) { item in
-            if item.kind == .photo {
-                PhotoDetailView(item: item)
-            } else {
-                VideoDetailView(item: item)
+    }
+
+    /// Museum wall label: "N° 01 — 2026", films marked only by a word.
+    private func caption(index: Int, item: VaultItem) -> String {
+        let year = Calendar.current.component(.year, from: item.createdAt)
+        let number = String(format: "%02d", index + 1)
+        return item.kind == .video
+            ? "N° \(number) — film, \(year)"
+            : "N° \(number) — \(year)"
+    }
+
+    // Navigation is three words and a whisper of statistics.
+    private var footer: some View {
+        VStack(spacing: 2) {
+            if importer.isImporting {
+                Text(importer.progressText.lowercased())
+                    .font(Theme.italic(17))
+                    .foregroundStyle(Theme.gold)
+                    .padding(.bottom, 4)
+            } else if !store.items.isEmpty {
+                GalleryLabel(text: "\(store.items.count) works · \(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes))")
+                    .padding(.bottom, 4)
+            }
+            HStack(spacing: 30) {
+                if searchResults != nil {
+                    Button("all") { searchResults = nil }
+                        .buttonStyle(WordButtonStyle(color: Theme.gold))
+                }
+                Button("add") { showImporter = true }
+                    .buttonStyle(WordButtonStyle())
+                Button("people") { showSearchPicker = true }
+                    .buttonStyle(WordButtonStyle())
+                Button("lock") { lock.lock() }
+                    .buttonStyle(WordButtonStyle(color: Theme.boneDim))
             }
         }
+        .padding(.bottom, 10)
     }
 
     private func runSearch(with picked: PhotosPickerItem) async {
@@ -148,25 +179,16 @@ struct ThumbView: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack {
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
             } else {
-                Theme.dusk.opacity(0.5)
-                    .overlay { ProgressView().tint(Theme.gold) }
-            }
-            if item.kind == .video {
-                Image(systemName: "play.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.bone)
-                    .padding(7)
-                    .background(Theme.ink.opacity(0.55), in: Circle())
-                    .padding(8)
+                Theme.dusk.opacity(0.35)
             }
         }
-        .aspectRatio(0.78, contentMode: .fill)
+        .aspectRatio(0.72, contentMode: .fill)
         .archFramed()
         .task {
             if let data = try? store.readChunk(item.thumbFile) {

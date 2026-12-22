@@ -7,11 +7,17 @@ how you can verify it yourself.
 
 ## No-malware / no-phone-home guarantees
 
-- **Zero third-party dependencies.** No Swift Package Manager packages, no
-  CocoaPods, no vendored binaries. Only Apple frameworks (SwiftUI,
-  CryptoKit, Vision, PhotoKit, AVFoundation, ImageIO, LocalAuthentication).
-  This eliminates the entire software supply-chain attack class: there is
-  no third-party code that could be compromised upstream.
+- **Zero third-party code dependencies.** No Swift Package Manager
+  packages, no CocoaPods, no vendored code. Only Apple frameworks
+  (SwiftUI, CryptoKit, Vision, PhotoKit, AVFoundation, ImageIO,
+  LocalAuthentication). This eliminates the entire software supply-chain
+  attack class: there is no third-party code that could be compromised
+  upstream. The single non-Apple asset is typography: the Italiana and
+  Cormorant Garamond fonts, bundled as data files under the SIL Open
+  Font License 1.1 (licenses in `ios/PhotoVault/Resources/Fonts/`).
+  Fonts are not executable code, are parsed only by Apple's text stack,
+  and are never fetched at runtime — the app has no network code with
+  which to fetch anything.
 - **No network code at all.** The app contains no `URLSession`, no sockets,
   no analytics, no ads, no trackers, no remote config, no crash reporting
   SDK. It physically cannot phone home, upload your photos, or receive
@@ -43,7 +49,7 @@ how you can verify it yourself.
 | Path traversal | Chunk names from manifest | Names validated to stay inside the vault directory |
 | Shoulder-surfing / app switcher | Privacy blur shield, auto-lock on background | Key dropped from memory on lock |
 | Backup exfiltration | Vault excluded from iCloud/device backup | Encrypted photos don't silently leave the phone |
-| Supply chain | Zero dependencies | Nothing third-party to compromise |
+| Supply chain | Zero code dependencies | Nothing third-party to compromise |
 
 ## Encryption design
 

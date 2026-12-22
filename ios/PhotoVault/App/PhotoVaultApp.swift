@@ -31,9 +31,7 @@ struct PhotoVaultApp: App {
                 if scenePhase != .active {
                     ZStack {
                         SurrealBackground()
-                        SoftBlobShape()
-                            .fill(Theme.gold.opacity(0.85))
-                            .frame(width: 72, height: 72)
+                        FloatingOrb(diameter: 64)
                     }
                 }
             }
@@ -69,6 +67,8 @@ final class LockManager: ObservableObject {
     }
 }
 
+/// Almost empty: a floating orb, one enormous word, one hairline,
+/// one word to enter. Nothing else exists on this screen.
 struct LockView: View {
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var store: VaultStore
@@ -78,45 +78,30 @@ struct LockView: View {
             SurrealBackground()
             VStack(spacing: 0) {
                 Spacer()
-                // The arch doorway: what is sealed, and what opens.
-                ZStack {
-                    ArchShape()
-                        .stroke(Theme.gold.opacity(0.7), lineWidth: 0.75)
-                        .frame(width: 150, height: 230)
-                    SoftBlobShape()
-                        .fill(Theme.bone.opacity(0.92))
-                        .frame(width: 54, height: 54)
-                        .offset(y: 34)
-                }
-                Spacer().frame(height: 44)
-                GalleryLabel(text: "An encrypted gallery")
-                Text("Photo Vault")
-                    .font(Theme.display(42))
+                FloatingOrb(diameter: 84)
+                Spacer().frame(height: 64)
+                Text("vault")
+                    .font(Theme.display(88))
                     .foregroundStyle(Theme.bone)
-                    .padding(.top, 10)
-                Text("Your photographs, sealed on this iPhone.\nNothing leaves the device.")
-                    .font(.system(size: 14, weight: .light))
-                    .multilineTextAlignment(.center)
+                Hairline().frame(width: 56).padding(.top, 10)
+                Text("your photographs, sealed")
+                    .font(Theme.italic(20))
                     .foregroundStyle(Theme.boneDim)
-                    .lineSpacing(5)
-                    .padding(.top, 14)
-                    .padding(.horizontal, 44)
+                    .padding(.top, 18)
                 if let error = lock.errorMessage {
                     Text(error)
-                        .font(.footnote)
+                        .font(Theme.italic(16))
                         .foregroundStyle(Theme.gold)
-                        .padding(.top, 16)
-                        .padding(.horizontal, 44)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 18)
+                        .padding(.horizontal, 48)
                 }
-                Spacer().frame(height: 40)
-                Button("Unlock") {
+                Spacer()
+                Button("enter") {
                     Task { await lock.unlock(store: store) }
                 }
-                .buttonStyle(PillButtonStyle(filled: true))
-                Spacer()
-                GalleryLabel(text: "Face ID · AES-256 · No network",
-                             color: Theme.boneDim)
-                    .padding(.bottom, 28)
+                .buttonStyle(WordButtonStyle(color: Theme.gold))
+                Spacer().frame(height: 34)
             }
         }
         .task { await lock.unlock(store: store) }

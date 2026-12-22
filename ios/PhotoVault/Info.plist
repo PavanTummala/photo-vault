@@ -8,6 +8,12 @@
 	<string>Photo Vault imports only the photos and videos you pick, encrypts them on this iPhone, and can delete originals only after you confirm.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID unlocks your encrypted photo vault. Your face data never leaves this iPhone.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Italiana-Regular.ttf</string>
+		<string>CormorantGaramond.ttf</string>
+		<string>CormorantGaramond-Italic.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

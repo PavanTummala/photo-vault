@@ -41,30 +41,28 @@ struct PhotoDetailView: View {
             }
 
             if let statusMessage {
-                Text(statusMessage).font(.footnote).foregroundStyle(Theme.boneDim)
+                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim)
             }
-            HStack {
-                Button("Share") { share() }
-                    .buttonStyle(PillButtonStyle(filled: true))
-                Button("Verify") {
+            HStack(spacing: 26) {
+                Button("share") { share() }
+                    .buttonStyle(WordButtonStyle(color: Theme.gold))
+                Button("verify") {
                     statusMessage = store.verify(item)
                         ? "Verified: all tiles decrypt and hashes match."
                         : "Verification failed — do not delete the original."
                 }
-                .buttonStyle(PillButtonStyle())
+                .buttonStyle(WordButtonStyle())
                 if item.assetIdentifier != nil {
-                    Button("Delete original", role: .destructive) {
+                    Button("delete original", role: .destructive) {
                         showDeleteOriginal = true
                     }
-                    .buttonStyle(PillButtonStyle())
+                    .buttonStyle(WordButtonStyle())
                 }
             }
             .padding()
             }
         }
-        .navigationTitle("Photograph")
         .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $shareURL) { url in
             ShareSheet(url: url) {
                 SecureTemp.delete(url)
@@ -143,10 +141,8 @@ struct VideoDetailView: View {
             if let player {
                 VideoPlayer(player: player)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18)
-                        .stroke(Theme.gold.opacity(0.5), lineWidth: 0.5))
-                    .padding(.horizontal, 20)
+                    .overlay(Rectangle().stroke(Theme.gold.opacity(0.45), lineWidth: 0.5))
+                    .padding(.horizontal, 28)
             } else {
                 Rectangle().fill(.black)
                     .aspectRatio(16 / 9, contentMode: .fit)
@@ -164,30 +160,28 @@ struct VideoDetailView: View {
             }
 
             Text("Preview is the 360p proxy. Sharing decrypts the 1080p HEVC archive copy to a protected temp file, deleted right after.")
-                .font(.system(size: 13, weight: .light))
+                .font(Theme.italic(17))
                 .foregroundStyle(Theme.boneDim)
                 .lineSpacing(4)
                 .padding(.horizontal, 28)
 
             if let statusMessage {
-                Text(statusMessage).font(.footnote).foregroundStyle(Theme.boneDim)
+                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim)
             }
-            HStack {
-                Button("Share 1080p") { share() }
-                    .buttonStyle(PillButtonStyle(filled: true))
-                Button("Verify") {
+            HStack(spacing: 26) {
+                Button("share") { share() }
+                    .buttonStyle(WordButtonStyle(color: Theme.gold))
+                Button("verify") {
                     statusMessage = store.verify(item)
                         ? "Verified: archive chunk decrypts and hash matches."
                         : "Verification failed — do not delete the original."
                 }
-                .buttonStyle(PillButtonStyle())
+                .buttonStyle(WordButtonStyle())
             }
             Spacer()
             }
         }
-        .navigationTitle("Film")
         .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
         .task { startProxy() }
         .onDisappear {
             player?.pause()
@@ -234,7 +228,8 @@ struct StoryboardFrame: View {
             }
         }
         .frame(width: 96, height: 64)
-        .archFramed()
+        .clipped()
+        .overlay(Rectangle().stroke(Theme.gold.opacity(0.4), lineWidth: 0.5))
         .task {
             if let data = try? store.readChunk(file) { image = UIImage(data: data) }
         }
