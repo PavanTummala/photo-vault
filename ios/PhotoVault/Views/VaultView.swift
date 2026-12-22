@@ -63,14 +63,13 @@ struct VaultView: View {
     // One enormous lowercase word. That is the whole header.
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(searchResults == nil ? "vault" : "found")
-                .font(Theme.display(76))
-                .foregroundStyle(Theme.bone)
+            DisplayTitle(word: searchResults == nil ? "vault" : "found")
             Hairline().frame(width: 56).padding(.top, 2)
             if searchResults != nil {
                 Text("these faces were inside the blob all along")
                     .font(Theme.italic(18))
                     .foregroundStyle(Theme.boneDim)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
             }
         }
@@ -93,6 +92,8 @@ struct VaultView: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.boneDim)
                         .lineSpacing(7)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 40)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 120)
@@ -105,7 +106,8 @@ struct VaultView: View {
                     NavigationLink(value: item) {
                         VStack(spacing: 12) {
                             ThumbView(item: item)
-                            GalleryLabel(text: caption(index: index, item: item))
+                            GalleryLabel(text: caption(index: index, item: item),
+                                         color: item.kind == .video ? Theme.ochre : Theme.boneDim)
                         }
                     }
                     .buttonStyle(.plain)
@@ -113,7 +115,7 @@ struct VaultView: View {
             }
             .padding(.horizontal, 34)
             .padding(.top, 36)
-            .padding(.bottom, 48)
+            .padding(.bottom, 64)
         }
         .scrollContentBackground(.hidden)
     }
@@ -139,7 +141,7 @@ struct VaultView: View {
                 GalleryLabel(text: "\(store.items.count) works · \(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes))")
                     .padding(.bottom, 4)
             }
-            HStack(spacing: 30) {
+            HStack(spacing: 22) {
                 if searchResults != nil {
                     Button("all") { searchResults = nil }
                         .buttonStyle(WordButtonStyle(color: Theme.gold))
@@ -152,6 +154,7 @@ struct VaultView: View {
                     .buttonStyle(WordButtonStyle(color: Theme.boneDim))
             }
         }
+        .padding(.horizontal, 20)
         .padding(.bottom, 10)
     }
 

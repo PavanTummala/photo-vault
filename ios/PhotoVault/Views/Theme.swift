@@ -27,6 +27,12 @@ enum Theme {
     static let gold = Color(red: 0.788, green: 0.635, blue: 0.153)      // #C9A227
     static let teal = Color(red: 0.180, green: 0.420, blue: 0.439)      // #2E6B70
     static let dusk = Color(red: 0.243, green: 0.196, blue: 0.373)      // #3E325F
+    // Artistic surreal-minimalist accents: soft, desaturated, pigment-like.
+    // Used only as feathered color fields / placeholder tints — never as
+    // text color, so bone-on-ink contrast is untouched.
+    static let rose = Color(red: 0.718, green: 0.478, blue: 0.447)      // #B77A72 dusty rose
+    static let sage = Color(red: 0.545, green: 0.616, blue: 0.518)      // #8B9D84 sage
+    static let ochre = Color(red: 0.780, green: 0.576, blue: 0.259)     // #C79342 ochre
 
     // Bundled OFL fonts (PostScript names; see Info.plist UIAppFonts).
     private static let italiana = "Italiana-Regular"
@@ -54,6 +60,22 @@ enum Theme {
     }
 }
 
+/// The one enormous word — text-safe at every width and Dynamic Type
+/// size: single line, shrinks instead of overflowing, never overlaps.
+struct DisplayTitle: View {
+    let word: String
+    var size: CGFloat = 76
+    var body: some View {
+        Text(word)
+            .font(Theme.display(size))
+            .foregroundStyle(Theme.bone)
+            .lineLimit(1)
+            .minimumScaleFactor(0.45)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+    }
+}
+
 /// Museum wall label: tiny, letterspaced, uppercase. The only caption
 /// style in the app — e.g. "N° 01 — 2026".
 struct GalleryLabel: View {
@@ -64,6 +86,9 @@ struct GalleryLabel: View {
             .font(Theme.label())
             .tracking(4)
             .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -84,6 +109,9 @@ struct WordButtonStyle: ButtonStyle {
             .tracking(4)
             .textCase(.uppercase)
             .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 14)          // ≥44pt touch target
             .padding(.horizontal, 6)
             .contentShape(Rectangle())
@@ -172,10 +200,20 @@ struct SurrealBackground: View {
                 .blur(radius: 110)
                 .offset(x: -150, y: -290)
             Ellipse()
-                .fill(Theme.teal.opacity(0.32))
+                .fill(Theme.teal.opacity(0.30))
                 .frame(width: 500, height: 330)
                 .blur(radius: 120)
                 .offset(x: 170, y: 330)
+            Ellipse()
+                .fill(Theme.rose.opacity(0.16))
+                .frame(width: 380, height: 260)
+                .blur(radius: 110)
+                .offset(x: 150, y: -60)
+            Ellipse()
+                .fill(Theme.sage.opacity(0.12))
+                .frame(width: 340, height: 240)
+                .blur(radius: 110)
+                .offset(x: -160, y: 180)
             if showOrb {
                 FloatingOrb().offset(x: 104, y: -250)
             }

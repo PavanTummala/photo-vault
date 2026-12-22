@@ -41,7 +41,7 @@ struct PhotoDetailView: View {
             }
 
             if let statusMessage {
-                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim)
+                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
             }
             HStack(spacing: 26) {
                 Button("share") { share() }
@@ -163,10 +163,11 @@ struct VideoDetailView: View {
                 .font(Theme.italic(17))
                 .foregroundStyle(Theme.boneDim)
                 .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 28)
 
             if let statusMessage {
-                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim)
+                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
             }
             HStack(spacing: 26) {
                 Button("share") { share() }

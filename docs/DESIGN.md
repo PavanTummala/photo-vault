@@ -65,7 +65,15 @@ lack the binary font files can fetch them, checksum-verified, with
 | `boneDim` | bone @ 55% | Secondary text, wall labels |
 | `gold` | `#C9A227` | Hairline, the one gold word |
 | `teal` | `#2E6B70` | Dusty teal color field |
-| `dusk` | `#3E325F` | Violet color field, placeholders |
+| `dusk` | `#3E325F` | Dusk-violet color field, placeholders |
+| `rose` | `#B77A72` | Dusty-rose field whisper (≤16% opacity, blurred) |
+| `sage` | `#8B9D84` | Sage field whisper (≤12% opacity, blurred) |
+| `ochre` | `#C79342` | Ochre — film captions only |
+
+Soft, desaturated, pigment-like — bone/cream, ink navy, muted gold,
+dusty rose, sage, ochre, dusk violet. Accent pigments appear only as
+feathered fields or tiny captions, never behind body text, so
+bone-on-ink contrast stays high on every screen.
 
 Dark only, gallery-like. No pure black, no pure white, no saturated UI blue.
 
@@ -77,6 +85,22 @@ Dark only, gallery-like. No pure black, no pure white, no saturated UI blue.
   navigation. Search results retitle the wall "found".
 - **Photograph / Film:** the work alone on the field; word actions
   beneath; storyboard frames as plain hairline rectangles.
+
+## Text safety (non-negotiable)
+
+No text may overflow, truncate awkwardly, or overlap — at the smallest
+iPhone width (375pt) or the largest Dynamic Type size:
+
+- Giant Italiana titles use `DisplayTitle`: `lineLimit(1)` +
+  `minimumScaleFactor(0.45)` + `fixedSize(horizontal: false, vertical:
+  true)` + `layoutPriority(1)` — they shrink, never spill.
+- Wall labels and word actions: single line, `minimumScaleFactor`
+  0.7–0.75, generous horizontal padding (20–40pt).
+- Body/italic text wraps with `fixedSize(horizontal: false, vertical:
+  true)`; grids scroll; the footer word-row lives in its own reserved
+  inset below the scroll view, so navigation words can never collide
+  with content; grid bottom padding (64pt) keeps captions clear.
+- Safe areas are always respected; only the background field bleeds.
 
 ## Do / Don't
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-23 (design, text safety + palette)
+- Text can no longer overflow or overlap: DisplayTitle shrinks instead
+  of spilling (minimumScaleFactor + lineLimit + fixedSize), labels and
+  word actions are single-line shrink-safe, footer navigation sits in
+  reserved space below the scrolling grid; checked at 375pt width and
+  large Dynamic Type.
+- Refined artistic surreal-minimalist palette: bone/cream, ink navy,
+  muted gold, dusty rose #B77A72, sage #8B9D84, ochre #C79342, dusk
+  violet — soft desaturated pigments as feathered fields only, text
+  contrast untouched. See docs/DESIGN.md.
+
 ## 2026-12-23 (design, extreme minimal)
 - Pushed the iOS design much further: chrome stripped to near-zero —
   no tab bar, icons, cards, or pills. One enormous lowercase word per
