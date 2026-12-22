@@ -3,7 +3,7 @@
 Photo Vault now looks like a **big-company app** — bottom tab bar,
 storage hero card, labeled icon buttons, section headers, 8pt spacing —
 while staying faithful to its original **surreal minimalism**: the same
-ink/bone/gold palette, Italiana + Cormorant Garamond type, Rothko color
+light bone/ink/sage palette (pale butter yellow on initial pages only), Italiana + Cormorant Garamond type, Rothko color
 fields, and Magritte orb. The home screen is **search-first, not a
 gallery**: a question, example queries, and text facets; photographs
 appear only after a filter, in a clean rectangular grid. Structure became
@@ -38,26 +38,29 @@ lack the binary font files can fetch them, checksum-verified, with
 | **Rothko** | Vast soft-edged fields of color | The near-empty background of every screen |
 | **Magritte** | Floating object, horizon | One pale orb drifting almost imperceptibly; one horizon hairline |
 | **Dalí** | Soft melting form | `SoftBlobShape` — the empty state |
-| **Hokusai** | Deep ink blues | Ink-navy ground `#0B1026` |
-| **Klimt** | Muted gold | A single hairline; the one gold word per screen |
+| **Hokusai** | Deep ink blues | Ink-navy text `#1E2A33` on warm bone |
+| **Klimt** | Pale gold | Pale butter `#F2D98C`, initial pages only (orb, lock button, search chips) |
 
 ## Product structure, surreal skin
 
-1. **Bottom tab bar:** Search · People · **Add** (gold circle) · Storage ·
-   Lock — SF Symbol icons + labels, gold selected state, material
+1. **Bottom tab bar:** Search · People · **Add** (sage circle) · Storage ·
+   Lock — SF Symbol icons + labels, sage selected state, material
    background, hairline top edge, 48pt+ hit areas.
 2. **Search-first home:** "what are you looking for?", one large search
-   field ("show all images on my birthday"), tappable example queries,
-   and text facets (People / Time / Type / Places). Queries are parsed
-   on-device against the index into visible filter chips; only then
-   does the results grid appear. A small storage line sits below; the
+   field ("show all images on my birthday"), tappable example queries
+   (including semantic ones: "golden temple", "coffee"), and text
+   facets (People / Time / Type / Meaning). Queries are parsed
+   on-device against the index into visible filter chips; leftover
+   words run semantic search over Apple Vision labels + OCR text
+   stored at import, with synonym expansion, ranked by confidence.
+   Only then does the results grid appear. A small storage line sits below; the
    full hero lives in Storage.
 3. **Storage hero card** on Storage: "STORAGE SAVED", giant
-   Italiana %, "2.1 GB → 512 MB · 1.6 GB back", slim gold meter, and
+   Italiana %, "2.1 GB → 512 MB · 1.6 GB back", slim sage meter, and
    "ONE BLOB · SEALED · ON THIS IPHONE". Real numbers only.
-4. **One primary action per screen**, gold fill + icon + label, 52pt:
+4. **One primary action per screen**, sage fill + icon + label, 52pt:
    "Enter with Face ID" (lock), "Choose a photo" (People), "Share"
-   (preview). Secondary actions are translucent bone cards with
+   (preview). Secondary actions are soft white cards with
    hairline strokes ("Verify", "Delete original", "Lock vault").
 5. **Section headers with counts** ("Found · 23 of 128", "Archive",
    "Security") and stat/info rows in cards.
@@ -88,35 +91,36 @@ lack the binary font files can fetch them, checksum-verified, with
 
 | Token | Hex | Use |
 |---|---|---|
-| `ink` | `#0B1026` | Ground |
-| `inkDeep` | `#070A19` | Ground gradient floor |
-| `bone` | `#EDE6DA` | Primary text, orb |
-| `boneDim` | bone @ 55% | Secondary text, wall labels |
-| `gold` | `#C9A227` | Hairline, the one gold word |
-| `teal` | `#2E6B70` | Dusty teal color field |
-| `dusk` | `#3E325F` | Dusk-violet color field, placeholders |
-| `rose` | `#B77A72` | Dusty-rose field whisper (≤16% opacity, blurred) |
-| `sage` | `#8B9D84` | Sage field whisper (≤12% opacity, blurred) |
-| `ochre` | `#C79342` | Ochre — film captions only |
+| `paper` | `#F7F3EC` | Warm bone ground |
+| `paperDeep` | `#EFE9DE` | Ground gradient floor |
+| `textPrimary` | `#1E2A33` | Ink-navy primary text (~13:1 on paper) |
+| `textSecondary` | ink @ 62% | Secondary text, wall labels (~6:1) |
+| `accent` | `#4F7355` | Soft sage: primary buttons, selected tab, meter (~5:1) |
+| `accentSoft`/`sage` | `#8B9D84` | Sage color-field whisper |
+| `teal` | `#4F8A8D` | Sea-glass color field |
+| `rose` | `#A85D55` | Dusty rose: destructive text, field whisper |
+| `butter` | `#F2D98C` | Pale yellow — initial pages only (orb, lock button, search chips); never body text |
+| `apricot` | `#E8B48C` | Orb gradient whisper |
 
-Soft, desaturated, pigment-like — bone/cream, ink navy, muted gold,
-dusty rose, sage, ochre, dusk violet. Accent pigments appear only as
-feathered fields or tiny captions, never behind body text, so
-bone-on-ink contrast stays high on every screen.
+Light and minimalist: warm bone ground, ink-navy text, one soft sage
+accent, sea-glass/rose field whispers, and pale butter yellow only on
+initial pages (lock, search home). No strong gold/yellow dominance.
+Contrast stays readable everywhere: ink on bone ~13:1, sage on bone
+and bone on sage ~5:1, butter always carries ink text.
 
-Dark only, gallery-like. No pure black, no pure white, no saturated UI blue.
+Light only. No pure black, no saturated UI blue.
 
 ## Screens
 
 - **Lock:** floating orb, "vault" at 88pt, hairline, italic whisper,
-  gold "Enter with Face ID" button, trust line. Face ID also unlocks
+  pale-butter "Enter with Face ID" button, trust line. Face ID also unlocks
   automatically.
 - **Search:** "what are you looking for?", search field, example
   queries, text facets, small storage line. After a query: filter
   chips, "Found · N of M", rectangular grid under month headers.
   "My birthday" asks for the date once (stored on-device, editable in
   Storage → About you).
-- **People:** "people" title, gold "Choose a photo", "Found" results
+- **People:** "people" title, sage "Choose a photo", "Found" results
   in the same rectangular grid.
 - **Storage:** hero card, Archive stats card, About you (birthday),
   Security card, Lock.
@@ -148,7 +152,7 @@ iPhone width (375pt) or the largest Dynamic Type size:
 - **Do** keep one motif and one primary action per screen.
 - **Don't** add shadows, badges, emoji, or a second accent color.
 - **Don't** introduce new colors or typefaces; extend this document first.
-- **Don't** trade legibility for mood: bone on ink stays high-contrast,
+- **Don't** trade legibility for mood: ink on bone stays high-contrast,
   every target ≥44pt, Reduce Motion is respected.
 
 ## App-size budget — very small, on purpose

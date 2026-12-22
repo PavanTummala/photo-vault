@@ -35,7 +35,7 @@ struct PhotoVaultApp: App {
                     }
                 }
             }
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     lock.lock() // auto-lock + drop key from memory
@@ -68,7 +68,7 @@ final class LockManager: ObservableObject {
 }
 
 /// Almost empty, product-clear: floating orb, one enormous word, one
-/// hairline, and one unmistakable gold button to enter.
+/// hairline, and one pale-butter button to enter.
 struct LockView: View {
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var store: VaultStore
@@ -85,7 +85,7 @@ struct LockView: View {
                 Hairline().frame(width: 56).padding(.top, 10)
                 Text("your photographs, sealed")
                     .font(Theme.italic(20))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 32)
@@ -93,7 +93,7 @@ struct LockView: View {
                 if let error = lock.errorMessage {
                     Text(error)
                         .font(Theme.italic(16))
-                        .foregroundStyle(Theme.gold)
+                        .foregroundStyle(Theme.rose)
                         .multilineTextAlignment(.center)
                         .padding(.top, 18)
                         .padding(.horizontal, 48)
@@ -108,7 +108,7 @@ struct LockView: View {
                     Label("Enter with Face ID", systemImage: "faceid")
                     #endif
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(ButterButtonStyle())
                 .padding(.horizontal, 32)
                 GalleryLabel(text: "AES-256-GCM · on this device · no cloud")
                     .padding(.top, 16)

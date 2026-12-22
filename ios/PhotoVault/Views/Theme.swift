@@ -4,12 +4,12 @@ import UIKit
 /// Photo Vault design language: a product-grade app wearing a painting.
 ///
 /// Big-company structure (tab bar, cards, labeled icon buttons, section
-/// headers, 8pt spacing) faithful to the original surreal minimalism:
+/// headers, 8pt spacing) faithful to the original surreal minimalism,
+/// in a light palette: warm paper ground, ink-navy text, one soft sage
+/// accent, almost no yellow (a whisper of apricot in the orb only).
 /// - Rothko: vast soft-edged fields of color, almost nothing on them
 /// - Magritte: a single floating orb, a horizon line
 /// - Dalí: one soft melting form
-/// - Hokusai: deep ink blues
-/// - Klimt: a single muted-gold hairline
 ///
 /// Typography is the wow: **Italiana** (ultra-minimal high-fashion serif,
 /// hairline strokes, enormous lowercase words) for display, and
@@ -19,23 +19,25 @@ import UIKit
 /// missing, every call falls back gracefully to the system serif.
 /// See docs/DESIGN.md. Presentation only — no behavior lives here.
 enum Theme {
-    // Palette
-    static let ink = Color(red: 0.043, green: 0.063, blue: 0.149)       // #0B1026
-    static let inkDeep = Color(red: 0.027, green: 0.039, blue: 0.098)   // #070A19
-    static let bone = Color(red: 0.929, green: 0.902, blue: 0.855)      // #EDE6DA
-    static let boneDim = Color(red: 0.929, green: 0.902, blue: 0.855).opacity(0.55)
-    static let gold = Color(red: 0.788, green: 0.635, blue: 0.153)      // #C9A227
-    static let teal = Color(red: 0.180, green: 0.420, blue: 0.439)      // #2E6B70
-    static let dusk = Color(red: 0.243, green: 0.196, blue: 0.373)      // #3E325F
-    // Artistic surreal-minimalist accents: soft, desaturated, pigment-like.
-    // Used only as feathered color fields / placeholder tints — never as
-    // text color, so bone-on-ink contrast is untouched.
-    static let rose = Color(red: 0.718, green: 0.478, blue: 0.447)      // #B77A72 dusty rose
-    static let sage = Color(red: 0.545, green: 0.616, blue: 0.518)      // #8B9D84 sage
-    static let ochre = Color(red: 0.780, green: 0.576, blue: 0.259)     // #C79342 ochre
-    // Product surfaces: translucent bone on ink, hairline gold stroke.
-    static let surface = Color.white.opacity(0.06)
-    static let surfaceStroke = Color(red: 0.929, green: 0.902, blue: 0.855).opacity(0.14)
+    // Light, minimalist palette (2026-12-23): warm paper ground, ink
+    // text, one soft sage accent. Yellow/gold is gone except a whisper
+    // of apricot in the orb. Contrast: textPrimary on paper ~13:1,
+    // textSecondary ~6:1, accent on paper ~5:1, paper on accent ~5:1.
+    static let paper = Color(red: 0.969, green: 0.953, blue: 0.925)      // #F7F3EC warm bone
+    static let paperDeep = Color(red: 0.937, green: 0.914, blue: 0.871)  // #EFE9DE gradient floor
+    static let textPrimary = Color(red: 0.118, green: 0.165, blue: 0.200) // #1E2A33 ink navy
+    static let textSecondary = Color(red: 0.118, green: 0.165, blue: 0.200).opacity(0.62)
+    static let accent = Color(red: 0.310, green: 0.451, blue: 0.333)     // #4F7355 soft sage
+    static let accentSoft = Color(red: 0.545, green: 0.616, blue: 0.518) // #8B9D84 sage whisper
+    static let teal = Color(red: 0.310, green: 0.541, blue: 0.553)       // #4F8A8D sea glass
+    static let dusk = Color(red: 0.545, green: 0.616, blue: 0.518)       // sage (placeholder tint)
+    static let rose = Color(red: 0.659, green: 0.365, blue: 0.333)       // #A85D55 dusty rose, readable
+    static let sage = accentSoft
+    static let apricot = Color(red: 0.910, green: 0.706, blue: 0.549)    // #E8B48C orb only
+    static let butter = Color(red: 0.949, green: 0.851, blue: 0.549)     // #F2D98C pale yellow, initial pages only
+    // Product surfaces: soft white cards on paper, hairline ink stroke.
+    static let surface = Color.white.opacity(0.55)
+    static let surfaceStroke = Color(red: 0.118, green: 0.165, blue: 0.200).opacity(0.12)
 
     // Bundled OFL fonts (PostScript names; see Info.plist UIAppFonts).
     private static let italiana = "Italiana-Regular"
@@ -76,7 +78,7 @@ struct DisplayTitle: View {
     var body: some View {
         Text(word)
             .font(Theme.display(size))
-            .foregroundStyle(Theme.bone)
+            .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.45)
             .fixedSize(horizontal: false, vertical: true)
@@ -88,7 +90,7 @@ struct DisplayTitle: View {
 /// style in the app — e.g. "N° 01 — 2026".
 struct GalleryLabel: View {
     let text: String
-    var color: Color = Theme.boneDim
+    var color: Color = Theme.textSecondary
     var body: some View {
         Text(text.uppercased())
             .font(Theme.label())
@@ -100,37 +102,54 @@ struct GalleryLabel: View {
     }
 }
 
-/// One gold hairline. The only divider, the only frame, the horizon.
+/// One sage hairline. The only divider, the only frame, the horizon.
 struct Hairline: View {
     var body: some View {
-        Rectangle().fill(Theme.gold.opacity(0.5)).frame(height: 0.5)
+        Rectangle().fill(Theme.accent.opacity(0.45)).frame(height: 0.5)
     }
 }
 
-/// Primary action: gold fill, ink label, icon + text, 52pt tall.
+/// Primary action: sage fill, paper label, icon + text, 52pt tall.
 /// Press feedback is a gentle scale + fade — touchy, never bouncy.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.ui(16))
-            .foregroundStyle(Theme.ink)
+            .foregroundStyle(Theme.paper)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Theme.gold, in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16))
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 
-/// Secondary action: translucent bone surface, hairline stroke, 48pt+.
+/// Initial-pages primary: pale butter yellow fill, ink label (lock
+/// screen only — yellow lives on the first pages, nowhere else).
+struct ButterButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.ui(16))
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Theme.butter, in: RoundedRectangle(cornerRadius: 16))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Secondary action: soft white surface, hairline stroke, 48pt+.
 struct SecondaryButtonStyle: ButtonStyle {
     var destructive = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.ui(15))
-            .foregroundStyle(destructive ? Theme.rose : Theme.bone)
+            .foregroundStyle(destructive ? Theme.rose : Theme.textPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 48)
@@ -153,13 +172,13 @@ struct SectionHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
                 .font(Theme.ui(17, weight: .semibold))
-                .foregroundStyle(Theme.bone)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail)
                     .font(Theme.ui(13, weight: .regular))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
         }
@@ -212,7 +231,7 @@ struct FloatingOrb: View {
 
     var body: some View {
         Circle()
-            .fill(RadialGradient(colors: [Theme.bone, Theme.bone.opacity(0.15)],
+            .fill(RadialGradient(colors: [Theme.butter, Theme.apricot.opacity(0.35)],
                                  center: .init(x: 0.35, y: 0.32),
                                  startRadius: 2, endRadius: diameter * 0.75))
             .frame(width: diameter, height: diameter)
@@ -233,25 +252,25 @@ struct SurrealBackground: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Theme.ink, Theme.inkDeep],
+            LinearGradient(colors: [Theme.paper, Theme.paperDeep],
                            startPoint: .top, endPoint: .bottom)
             Ellipse()
-                .fill(Theme.dusk.opacity(0.5))
+                .fill(Theme.accentSoft.opacity(0.35))
                 .frame(width: 560, height: 380)
                 .blur(radius: 110)
                 .offset(x: -150, y: -290)
             Ellipse()
-                .fill(Theme.teal.opacity(0.30))
+                .fill(Theme.teal.opacity(0.22))
                 .frame(width: 500, height: 330)
                 .blur(radius: 120)
                 .offset(x: 170, y: 330)
             Ellipse()
-                .fill(Theme.rose.opacity(0.16))
+                .fill(Theme.rose.opacity(0.14))
                 .frame(width: 380, height: 260)
                 .blur(radius: 110)
                 .offset(x: 150, y: -60)
             Ellipse()
-                .fill(Theme.sage.opacity(0.12))
+                .fill(Theme.butter.opacity(0.28))
                 .frame(width: 340, height: 240)
                 .blur(radius: 110)
                 .offset(x: -160, y: 180)

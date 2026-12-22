@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-23 (semantic search, light palette, build audit)
+- Semantic search with existing Apple frameworks only (no bundled
+  model, app stays <15 MB): at import, VNClassifyImageRequest labels
+  + VNRecognizeTextRequest OCR are stored in the encrypted manifest
+  index (optional fields, old vaults decode). Leftover query words
+  match labels/OCR with synonym expansion (temple→building/structure,
+  coffee→cafe/cup, beach→sea/ocean, birthday→cake/party…), ranked by
+  Vision confidence, shown as "meaning:" chips. Examples now include
+  "golden temple" and "coffee". Honest limit: label-based, not CLIP;
+  MobileCLIP (~50 MB) is the future upgrade, against size budget.
+- Light minimalist palette: warm bone ground #F7F3EC, ink-navy text,
+  soft sage accent #4F7355, sea-glass/rose whispers; strong gold
+  removed — pale butter yellow #F2D98C only on initial pages (orb,
+  lock button, search chips). Light color scheme, readable contrast.
+- Build-error audit (macOS Catalyst + iOS, static — no Swift compiler
+  here): scheme now carries BlueprintIdentifier; Info.plist gained
+  the bundle keys GENERATE_INFOPLIST_FILE=NO requires; data-protection
+  entitlement scoped to iOS SDKs so Catalyst signing cannot trip on
+  it; complete-file-protection writes guarded off Catalyst; retroactive
+  URL:Identifiable replaced with a ShareItem wrapper; build scripts
+  check for Xcode with a clear error. No Actions tool in the GitHub
+  connector, so CI run status could not be read from here.
+
 ## 2026-12-23 (macOS build support)
 - Same SwiftUI codebase now builds for macOS via Mac Catalyst
   (macOS 14+): `SUPPORTS_MACCATALYST` in the Xcode project and

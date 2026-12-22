@@ -73,6 +73,7 @@ final class MediaImporter: ObservableObject {
         let thumbData = thumb.jpegData(compressionQuality: 0.7) ?? Data()
         let thumbStored = try store.storeChunk(thumbData)
 
+        let semantic = SemanticIndexer.index(capped.resized(maxEdge: 1024))
         let asset = Self.asset(for: picked)
         let item = VaultItem(
             id: UUID(), kind: .photo,
@@ -84,7 +85,8 @@ final class MediaImporter: ObservableObject {
             tiles: tiles, tileSize: tileSize,
             faceEmbeddings: FaceSearch.embeddings(in: capped),
             assetIdentifier: picked.itemIdentifier,
-            isScreenshot: asset?.mediaSubtypes.contains(.photoScreenshot)
+            isScreenshot: asset?.mediaSubtypes.contains(.photoScreenshot),
+            semanticLabels: semantic.labels, ocrText: semantic.ocrText
         )
         store.add(item)
     }
@@ -119,7 +121,11 @@ final class MediaImporter: ObservableObject {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let sourceURL = tempDir.appendingPathComponent("source.mov")
+        #if targetEnvironment(macCatalyst)
+        try data.write(to: sourceURL, options: [.atomic])
+        #else
         try data.write(to: sourceURL, options: [.completeFileProtection])
+        #endif
         let asset = AVURLAsset(url: sourceURL)
         let duration = try await asset.load(.duration).seconds
         let tracks = try await asset.loadTracks(withMediaType: .video)
@@ -138,6 +144,7 @@ final class MediaImporter: ObservableObject {
         // Storyboard: one frame per second (max 30), encrypted.
         var storyboard: [String] = []
         var faceEmbeddings: [[Float]] = []
+        var semanticFrames: [SemanticIndexer.Result] = []
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 320, height: 320)
@@ -150,8 +157,10 @@ final class MediaImporter: ObservableObject {
                 storyboard.append(try store.storeChunk(jpeg).file)
             }
             faceEmbeddings.append(contentsOf: FaceSearch.embeddings(in: image))
+            if semanticFrames.count < 6 { semanticFrames.append(SemanticIndexer.index(image)) }
         }
 
+        let semantic = SemanticIndexer.merge(semanticFrames)
         let poster = storyboard.first ?? ""
         let item = VaultItem(
             id: UUID(), kind: .video,
@@ -164,7 +173,8 @@ final class MediaImporter: ObservableObject {
             proxyFile: proxyStored.file, storyboardFiles: storyboard,
             duration: duration,
             faceEmbeddings: faceEmbeddings,
-            assetIdentifier: picked.itemIdentifier
+            assetIdentifier: picked.itemIdentifier,
+            semanticLabels: semantic.labels, ocrText: semantic.ocrText
         )
         store.add(item)
     }
@@ -182,8 +192,10 @@ final class MediaImporter: ObservableObject {
         if session.status != .completed {
             throw VaultError.importFailed(session.error?.localizedDescription ?? "export")
         }
+        #if !targetEnvironment(macCatalyst)
         try FileManager.default.setAttributes(
             [.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        #endif
     }
 }
 

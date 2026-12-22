@@ -23,7 +23,7 @@ struct PhotoDetailView: View {
     /// Tiles actually decrypted+decoded so far, and their plaintext bytes.
     @State private var decodedTiles: [TileRef: UIImage] = [:]
     @State private var decodedBytes = 0
-    @State private var shareURL: URL?
+    @State private var shareItem: ShareItem?
     @State private var showDeleteOriginal = false
     @State private var statusMessage: String?
 
@@ -45,7 +45,7 @@ struct PhotoDetailView: View {
                 Text(hasReveal
                      ? "Only the tiles under your finger decoded."
                      : "Nothing decoded yet. Draw a zigzag over the blur to reveal.")
-                    .font(Theme.italic(17)).foregroundStyle(Theme.boneDim)
+                    .font(Theme.italic(17)).foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 28)
@@ -57,7 +57,7 @@ struct PhotoDetailView: View {
 
                 if let statusMessage {
                     Text(statusMessage).font(Theme.italic(16))
-                        .foregroundStyle(Theme.boneDim)
+                        .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 28)
@@ -108,16 +108,16 @@ struct PhotoDetailView: View {
         }
         .navigationTitle("Photograph")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.ink, for: .navigationBar)
+        .toolbarBackground(Theme.paper, for: .navigationBar)
         .task {
             if let data = try? store.readChunk(item.thumbFile) {
                 thumb = UIImage(data: data)
             }
         }
-        .sheet(item: $shareURL) { url in
-            ShareSheet(url: url) {
-                SecureTemp.delete(url)
-                shareURL = nil
+        .sheet(item: $shareItem) { item in
+            ShareSheet(url: item.url) {
+                SecureTemp.delete(item.url)
+                shareItem = nil
             }
         }
         .confirmationDialog("Delete the original from Photos?",
@@ -189,7 +189,7 @@ struct PhotoDetailView: View {
                         }
                     }
                 }
-                // Gold brush trail so the gesture itself is visible.
+                // Sage brush trail so the gesture itself is visible.
                 Canvas { context, canvasSize in
                     for stroke in allStrokes where stroke.count > 1 {
                         var path = Path()
@@ -197,7 +197,7 @@ struct PhotoDetailView: View {
                         for p in stroke.dropFirst() {
                             path.addLine(to: point(p, in: canvasSize))
                         }
-                        context.stroke(path, with: .color(Theme.gold.opacity(0.35)),
+                        context.stroke(path, with: .color(Theme.accent.opacity(0.35)),
                                        style: StrokeStyle(lineWidth: 2,
                                                           lineCap: .round,
                                                           lineJoin: .round))
@@ -255,14 +255,14 @@ struct PhotoDetailView: View {
         VStack(spacing: 6) {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.bone.opacity(0.15))
-                    Capsule().fill(Theme.gold)
+                    Capsule().fill(Theme.textPrimary.opacity(0.15))
+                    Capsule().fill(Theme.accent)
                         .frame(width: geo.size.width * revealedFraction)
                 }
             }
             .frame(height: 4)
             Text("\(Int(revealedFraction * 100))% revealed · \(kb(decodedBytes)) decoded of \(kb(item.vaultBytes))")
-                .font(Theme.ui(13)).foregroundStyle(Theme.boneDim)
+                .font(Theme.ui(13)).foregroundStyle(Theme.textSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 28)
@@ -295,8 +295,8 @@ struct PhotoDetailView: View {
     private func shareRegion() {
         guard let bounds = revealedBounds else { return }
         do {
-            shareURL = try ShareExporter.exportRegion(
-                item, store: store, tiles: Set(decodedTiles.keys), bounds: bounds)
+            shareItem = ShareItem(url: try ShareExporter.exportRegion(
+                item, store: store, tiles: Set(decodedTiles.keys), bounds: bounds))
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -304,7 +304,7 @@ struct PhotoDetailView: View {
 
     private func shareFull() {
         do {
-            shareURL = try ShareExporter.exportPhoto(item, store: store)
+            shareItem = ShareItem(url: try ShareExporter.exportPhoto(item, store: store))
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -328,7 +328,7 @@ struct VideoDetailView: View {
     let item: VaultItem
     @State private var player: AVPlayer?
     @State private var proxyURL: URL?
-    @State private var shareURL: URL?
+    @State private var shareItem: ShareItem?
     @State private var statusMessage: String?
 
     var body: some View {
@@ -360,13 +360,13 @@ struct VideoDetailView: View {
 
             Text("Preview is the 360p proxy. Sharing decrypts the 1080p HEVC archive copy to a protected temp file, deleted right after.")
                 .font(Theme.italic(17))
-                .foregroundStyle(Theme.boneDim)
+                .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 28)
 
             if let statusMessage {
-                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
+                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
             }
             HStack(spacing: 12) {
                 Button { share() } label: {
@@ -388,16 +388,16 @@ struct VideoDetailView: View {
         }
         .navigationTitle("Film")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.ink, for: .navigationBar)
+        .toolbarBackground(Theme.paper, for: .navigationBar)
         .task { startProxy() }
         .onDisappear {
             player?.pause()
             if let proxyURL { SecureTemp.delete(proxyURL) }
         }
-        .sheet(item: $shareURL) { url in
-            ShareSheet(url: url) {
-                SecureTemp.delete(url)
-                shareURL = nil
+        .sheet(item: $shareItem) { item in
+            ShareSheet(url: item.url) {
+                SecureTemp.delete(item.url)
+                shareItem = nil
             }
         }
     }
@@ -414,7 +414,7 @@ struct VideoDetailView: View {
         do {
             guard let media = item.mediaFile else { return }
             let data = try store.readChunk(media, expectedSHA256: item.mediaSHA256)
-            shareURL = try SecureTemp.write(data, name: "video.mp4")
+            shareItem = ShareItem(url: try SecureTemp.write(data, name: "video.mp4"))
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -501,7 +501,11 @@ enum SecureTemp {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(name)
+        #if targetEnvironment(macCatalyst)
+        try data.write(to: url, options: [.atomic])
+        #else
         try data.write(to: url, options: [.atomic, .completeFileProtection])
+        #endif
         return url
     }
 
@@ -523,8 +527,11 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-extension URL: Identifiable {
-    public var id: String { absoluteString }
+/// Identifiable wrapper for sheet(item:) — no retroactive conformance
+/// on URL (a Swift 6 warning/error risk).
+struct ShareItem: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
 }
 
 // MARK: - Delete originals (gated on verification by callers)

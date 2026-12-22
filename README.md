@@ -21,6 +21,7 @@ faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 |---|---|---|
 | One blob | Independently extractable chunks + manifest in a single file | Own, back up, and move your archive; one bad chunk never kills it |
 | Face search inside the blob | Face embeddings stored in the index; query matches the index only | Find every photo of a person without decoding anything |
+| Semantic search | Apple Vision scene/object labels + OCR text stored in the index at import; synonym expansion ("temple" → building/structure), ranked by confidence | Ask "golden temple" or "coffee" and find photos by content — no bundled model, app stays tiny |
 | Draw-to-reveal region | Gallery + photo open blurred; drawing a zigzag decodes only tiles under the stroke, with a live KB-decoded meter | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
 | Video preview | 360p proxy + storyboard strip alongside the 1080p HEVC chunk | Scrub and watch before deciding to decode/send |
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
@@ -261,10 +262,12 @@ Product-grade structure faithful to the original surreal minimalism:
 a bottom tab bar (Search · People · Add · Storage · Lock), a
 search-first home ("what are you looking for?" — example queries and
 text facets, filter chips, then a clean rectangular results grid), a
-storage hero card ("2.1 GB → 512 MB · 76% saved", slim gold meter,
+storage hero card ("2.1 GB → 512 MB · 76% saved", slim sage meter,
 "one blob · sealed · on this iPhone"), section headers with counts,
-and labeled icon buttons (gold primary, bone secondary) — over a vast
-Rothko color field with one floating Magritte orb.
+and labeled icon buttons (sage primary, pale-butter on the lock
+screen) — light minimalist palette: warm bone ground, ink text,
+soft sage/sea-glass accent, pale yellow only on initial pages —
+over a vast Rothko color field with one floating Magritte orb.
 Typography is the wow: bundled **Italiana** (ultra-minimal high-fashion
 serif) for giant lowercase display words and **Cormorant Garamond Light /
 Italic** for body text, SF for product UI — fonts are SIL OFL assets
@@ -281,12 +284,17 @@ runtime. Rationale, palette, and do/don't: [docs/DESIGN.md](docs/DESIGN.md).
   or background encoding while charging.
 - Face search quality depends on the model; SFace is a solid free baseline,
   ArcFace-class Core ML models are the iOS upgrade path.
+- Semantic search is Vision-label based, not CLIP: it finds scenes/objects
+  Apple labels well (temple/building, coffee/cup) plus OCR text, with
+  synonym expansion. Abstract queries ("happy day") need MobileCLIP,
+  a ~50 MB model that would break the <15 MB app-size budget.
 
 ## Roadmap
 
 - [ ] Test on a real iPhone library (HEIC/4K) for personal numbers
 - [x] Swift/SwiftUI iOS app: PhotoKit, tile viewer, storyboard scrubber (see docs/IOS.md)
-- [ ] Semantic search (MobileCLIP) alongside face search
+- [x] Semantic search via Apple Vision labels + OCR (no bundled model)
+- [ ] Semantic search upgrade (MobileCLIP, ~50 MB — against size budget)
 - [ ] Per-chunk encryption + vault export/backup to Files/iCloud Drive
 - [ ] JPEG XL progressive/region decoding evaluation
 - [ ] Burst/near-duplicate review UI

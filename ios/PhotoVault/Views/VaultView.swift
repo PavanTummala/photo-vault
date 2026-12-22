@@ -78,7 +78,7 @@ struct VaultView: View {
                 }
             }
         }
-        .tint(Theme.gold)
+        .tint(Theme.accent)
     }
 
     // MARK: - Search tab (home)
@@ -92,7 +92,7 @@ struct VaultView: View {
                     Hairline().frame(width: 56)
                     Text("Ask in plain words. The vault filters itself — nothing is decoded to search.")
                         .font(Theme.italic(19))
-                        .foregroundStyle(Theme.boneDim)
+                        .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 searchField
@@ -116,12 +116,12 @@ struct VaultView: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Theme.gold)
+                .foregroundStyle(Theme.accent)
             TextField("", text: $queryText,
                       prompt: Text("show all images on my birthday")
-                          .foregroundColor(Theme.boneDim))
+                          .foregroundColor(Theme.textSecondary))
                 .font(Theme.ui(16, weight: .regular))
-                .foregroundStyle(Theme.bone)
+                .foregroundStyle(Theme.textPrimary)
                 .submitLabel(.search)
                 .focused($searchFocused)
                 .onSubmit { submit(queryText) }
@@ -132,7 +132,7 @@ struct VaultView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 20))
-                        .foregroundStyle(Theme.boneDim)
+                        .foregroundStyle(Theme.textSecondary)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(PressableStyle())
@@ -144,7 +144,7 @@ struct VaultView: View {
         .frame(minHeight: 56)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16)
-            .stroke(searchFocused ? Theme.gold.opacity(0.7) : Theme.surfaceStroke,
+            .stroke(searchFocused ? Theme.accent.opacity(0.7) : Theme.surfaceStroke,
                     lineWidth: 0.5))
     }
 
@@ -161,6 +161,8 @@ struct VaultView: View {
             SectionHeader(title: "Try asking")
             ForEach(["show all images on my birthday",
                      "photos of me",
+                     "golden temple",
+                     "coffee",
                      "videos",
                      "screenshots",
                      "everything from this year"], id: \.self) { example in
@@ -168,16 +170,16 @@ struct VaultView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "text.magnifyingglass")
                             .font(.system(size: 16))
-                            .foregroundStyle(Theme.gold)
+                            .foregroundStyle(Theme.accent)
                             .frame(width: 24)
                         Text(example)
                             .font(Theme.body(21))
-                            .foregroundStyle(Theme.bone)
+                            .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 8)
                         Image(systemName: "arrow.up.left")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.boneDim)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
@@ -194,8 +196,8 @@ struct VaultView: View {
             facetRow("People", "photos with people in them") { submit("photos with people") }
             facetRow("Time", "this year, a month, your birthday") { submit("everything from this year") }
             facetRow("Type", "photos, videos, screenshots") { submit("videos") }
-            facetRow("Places", "type a place name in the search above") {
-                queryText = "photos in "
+            facetRow("Meaning", "temple, coffee, beach — searched by content") {
+                queryText = "golden temple"
                 searchFocused = true
             }
         }
@@ -207,17 +209,17 @@ struct VaultView: View {
             HStack(spacing: 12) {
                 Text(title)
                     .font(Theme.ui(16))
-                    .foregroundStyle(Theme.bone)
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(width: 72, alignment: .leading)
                 Text(detail)
                     .font(Theme.ui(14, weight: .regular))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
             }
             .frame(minHeight: 48)
             .contentShape(Rectangle())
@@ -231,17 +233,17 @@ struct VaultView: View {
             HStack(spacing: 8) {
                 Image(systemName: "lock.shield")
                     .font(.system(size: 15))
-                    .foregroundStyle(Theme.gold)
+                    .foregroundStyle(Theme.accent)
                 Text(store.items.isEmpty
-                     ? "One blob · sealed · on this iPhone"
+                     ? "One blob · sealed · on this device"
                      : "\(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) · one blob, sealed")
                     .font(Theme.ui(13, weight: .regular))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -254,7 +256,13 @@ struct VaultView: View {
     @ViewBuilder
     private func resultsSection(for query: String) -> some View {
         let parsed = parse(query)
+        // Semantic queries rank by Vision-label confidence; plain
+        // filter queries keep newest-first order.
         let results = store.items.filter(parsed.matches)
+            .map { (item: $0, score: parsed.score($0)) }
+            .sorted { $0.score != $1.score ? $0.score > $1.score
+                                           : $0.item.createdAt > $1.item.createdAt }
+            .map(\.item)
         VStack(alignment: .leading, spacing: 16) {
             if !parsed.chips.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -262,11 +270,11 @@ struct VaultView: View {
                         ForEach(parsed.chips, id: \.self) { chip in
                             Text(chip)
                                 .font(Theme.ui(13))
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 32)
-                                .background(Theme.gold, in: Capsule())
+                                .background(Theme.butter, in: Capsule())
                         }
                     }
                 }
@@ -279,7 +287,7 @@ struct VaultView: View {
                 if results.isEmpty {
                     Text("Nothing in the vault matches that yet.")
                         .font(Theme.italic(19))
-                        .foregroundStyle(Theme.boneDim)
+                        .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     gallery(items: results)
@@ -292,17 +300,17 @@ struct VaultView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("When is your birthday?")
                 .font(Theme.ui(17))
-                .foregroundStyle(Theme.bone)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.8)
-            Text("Stored only on this iPhone, so “my birthday” can find those days every year.")
+            Text("Stored only on this device, so “my birthday” can find those days every year.")
                 .font(Theme.italic(17))
-                .foregroundStyle(Theme.boneDim)
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             DatePicker("Birthday", selection: $birthdayDraft,
                        displayedComponents: .date)
                 .datePickerStyle(.compact)
                 .labelsHidden()
-                .tint(Theme.gold)
+                .tint(Theme.accent)
             Button { saveBirthday(birthdayDraft) } label: {
                 Label("Save birthday", systemImage: "birthday.cake")
             }
@@ -330,7 +338,7 @@ struct VaultView: View {
             // Honest by design: results are frosted thumbnails. No archive
             // tile is decoded until the user draws on a photo to reveal.
             Text("Blurred previews · nothing decoded yet — tap a photo, then draw to reveal")
-                .font(Theme.italic(16)).foregroundStyle(Theme.boneDim)
+                .font(Theme.italic(16)).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(keys, id: \.self) { key in
                 let group = groups[key] ?? []
@@ -363,6 +371,7 @@ struct VaultView: View {
         var chips: [String] = []
         var needsBirthday = false
         var matches: (VaultItem) -> Bool = { _ in true }
+        var score: (VaultItem) -> Float = { _ in 0 }
     }
 
     private func parse(_ query: String) -> ParsedQuery {
@@ -441,15 +450,15 @@ struct VaultView: View {
         _ = consume(["everything", "all", "show", "find", "get", "give",
                      "the", "a", "an", "of", "on", "in", "from", "my",
                      "with", "and", "please", "vault", "items", "item"])
-        // Whatever is left is treated as a place / name search against
-        // the index metadata (never by decoding media).
+        // Whatever is left is a semantic query: matched against Vision
+        // labels + OCR + name/place in the index, with synonym
+        // expansion ("temple" also matches building/structure), ranked
+        // by confidence. Never by decoding media.
         let leftover = words.filter { !consumed.contains($0) && $0.count >= 3 }
         if !leftover.isEmpty {
-            predicates.append { item in
-                let haystack = "\(item.name) \(item.placeName ?? "")".lowercased()
-                return leftover.contains { haystack.contains($0) }
-            }
-            parsed.chips.append("“\(leftover.joined(separator: " "))”")
+            predicates.append { SemanticSearch.score(item: $0, terms: leftover) > 0 }
+            parsed.score = { SemanticSearch.score(item: $0, terms: leftover) }
+            parsed.chips.append("meaning: \(leftover.joined(separator: " "))")
         }
         if parsed.chips.isEmpty { parsed.chips.append("Everything") }
         parsed.matches = { item in predicates.allSatisfy { $0(item) } }
@@ -473,7 +482,7 @@ struct VaultView: View {
                     if faceResults.isEmpty {
                         Text("No one by that face in the vault yet.")
                             .font(Theme.italic(19))
-                            .foregroundStyle(Theme.boneDim)
+                            .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         gallery(items: faceResults.map(\.item))
@@ -481,7 +490,7 @@ struct VaultView: View {
                 } else {
                     Text("Pick any photo of a friend. Their face fingerprint is matched against the vault index only — no photo is opened to search.")
                         .font(Theme.italic(19))
-                        .foregroundStyle(Theme.boneDim)
+                        .foregroundStyle(Theme.textSecondary)
                         .lineSpacing(4)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -545,18 +554,18 @@ struct VaultView: View {
             HStack(spacing: 12) {
                 Image(systemName: "birthday.cake")
                     .font(.system(size: 20))
-                    .foregroundStyle(Theme.gold)
+                    .foregroundStyle(Theme.accent)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("My birthday")
                         .font(Theme.ui(15))
-                        .foregroundStyle(Theme.bone)
+                        .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Text(birthdayMonth == 0
                          ? "Not set — “my birthday” search will ask"
                          : "Used by “my birthday” search, stored on-device")
                         .font(Theme.ui(13, weight: .regular))
-                        .foregroundStyle(Theme.boneDim)
+                        .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -565,7 +574,7 @@ struct VaultView: View {
                        displayedComponents: .date)
                 .datePickerStyle(.compact)
                 .labelsHidden()
-                .tint(Theme.gold)
+                .tint(Theme.accent)
                 .onChange(of: birthdayDraft) { _, newValue in
                     if birthdayMonth != 0 { saveBirthday(newValue) }
                 }
@@ -606,13 +615,13 @@ struct VaultView: View {
             Hairline().frame(width: 56)
             Text(subtitle)
                 .font(Theme.italic(19))
-                .foregroundStyle(Theme.boneDim)
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Storage hero: original → vault, % saved, slim gold meter.
+    /// Storage hero: original → vault, % saved, slim sage meter.
     private var storageHero: some View {
         let original = max(store.totalOriginalBytes, 1)
         let saved = max(0, store.totalOriginalBytes - store.totalVaultBytes)
@@ -620,28 +629,28 @@ struct VaultView: View {
         let fraction = store.items.isEmpty ? 0 : min(1, Double(store.totalVaultBytes) / Double(original))
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                GalleryLabel(text: "Storage saved", color: Theme.gold)
+                GalleryLabel(text: "Storage saved", color: Theme.accent)
                 Spacer(minLength: 8)
                 Text("\(percent)%")
                     .font(Theme.display(40))
-                    .foregroundStyle(Theme.bone)
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
             Text(store.items.isEmpty
                  ? "Add photos and films to seal them into the blob."
                  : "\(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) · \(bytes(saved)) back")
                 .font(Theme.ui(15, weight: .regular))
-                .foregroundStyle(Theme.boneDim)
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1).minimumScaleFactor(0.75)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.bone.opacity(0.14))
-                    Capsule().fill(Theme.gold)
+                    Capsule().fill(Theme.textPrimary.opacity(0.14))
+                    Capsule().fill(Theme.accent)
                         .frame(width: max(6, geo.size.width * fraction))
                 }
             }
             .frame(height: 6)
-            GalleryLabel(text: "One blob · sealed · on this iPhone")
+            GalleryLabel(text: "One blob · sealed · on this device")
         }
         .vaultCard()
     }
@@ -649,12 +658,12 @@ struct VaultView: View {
     private var emptyState: some View {
         VStack(spacing: 20) {
             SoftBlobShape()
-                .fill(Theme.bone.opacity(0.9))
+                .fill(Theme.accentSoft.opacity(0.8))
                 .frame(width: 58, height: 58)
             Text("Nothing sealed yet.\nAdd your first photographs.")
                 .font(Theme.italic(21))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.boneDim)
+                .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(7)
                 .fixedSize(horizontal: false, vertical: true)
             Button { showImporter = true } label: {
@@ -669,11 +678,11 @@ struct VaultView: View {
     private func statRow(_ title: String, _ value: String) -> some View {
         HStack(spacing: 8) {
             Text(title).font(Theme.ui(15, weight: .regular))
-                .foregroundStyle(Theme.bone)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             Text(value).font(Theme.ui(15))
-                .foregroundStyle(Theme.boneDim)
+                .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.vertical, 12)
@@ -683,14 +692,14 @@ struct VaultView: View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: 20))
-                .foregroundStyle(Theme.gold)
+                .foregroundStyle(Theme.accent)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Theme.ui(15))
-                    .foregroundStyle(Theme.bone)
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Text(detail).font(Theme.ui(13, weight: .regular))
-                    .foregroundStyle(Theme.boneDim)
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -700,16 +709,16 @@ struct VaultView: View {
 
     private var importBanner: some View {
         HStack(spacing: 12) {
-            ProgressView().tint(Theme.gold)
+            ProgressView().tint(Theme.accent)
             Text(importer.progressText)
                 .font(Theme.ui(14, weight: .regular))
-                .foregroundStyle(Theme.bone)
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(Theme.inkDeep.opacity(0.85))
+        .background(Theme.paperDeep.opacity(0.85))
     }
 
     // MARK: - Tab bar (Search · People · Add · Storage · Lock)
@@ -721,9 +730,9 @@ struct VaultView: View {
             Button { showImporter = true } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.paper)
                     .frame(width: 52, height: 52)
-                    .background(Theme.gold, in: Circle())
+                    .background(Theme.accent, in: Circle())
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel("Add photos and films")
@@ -758,7 +767,7 @@ struct VaultView: View {
                 .font(Theme.ui(11, weight: selected ? .semibold : .regular))
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(selected ? Theme.gold : Theme.boneDim)
+        .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
     }
@@ -820,7 +829,7 @@ struct ThumbView: View {
             if item.kind == .video {
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 30))
-                    .foregroundStyle(Theme.bone.opacity(0.9))
+                    .foregroundStyle(Color.white.opacity(0.95))
                     .shadow(radius: 4)
             }
         }

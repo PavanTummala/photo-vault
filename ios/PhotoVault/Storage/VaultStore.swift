@@ -1,5 +1,12 @@
 import Foundation
 
+/// One Vision scene/object label with confidence, stored in the index
+/// for semantic search (optional in the manifest: older items decode).
+struct SemanticLabel: Codable, Hashable {
+    var label: String
+    var confidence: Float
+}
+
 struct TileRef: Codable, Hashable {
     var row: Int
     var col: Int
@@ -34,6 +41,10 @@ struct VaultItem: Codable, Identifiable, Hashable {
     var isScreenshot: Bool?
     /// Place label if known at import; matched by text search.
     var placeName: String?
+    /// Vision classification labels (semantic search index; nil = older item).
+    var semanticLabels: [SemanticLabel]?
+    /// OCR text found at import (screenshots/documents; nil = older item).
+    var ocrText: String?
 }
 
 struct VaultManifest: Codable {
@@ -171,8 +182,14 @@ final class VaultStore: ObservableObject {
     // MARK: - File protection helpers
 
     func writeProtected(_ data: Data, to url: URL) throws {
+        #if targetEnvironment(macCatalyst)
+        // Complete file protection is an iOS concept; on macOS the
+        // AES-GCM encryption + FileVault carry the guarantee.
+        try data.write(to: url, options: [.atomic])
+        #else
         try data.write(to: url, options: [.atomic, .completeFileProtection])
         protect(url)
+        #endif
     }
 
     private func protect(_ url: URL) {
