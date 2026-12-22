@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// Photo Vault design language: an empty gallery, one painting per wall.
+/// Photo Vault design language: a product-grade app wearing a painting.
 ///
-/// Extreme minimalism, artistic and surreal — borrowed from painting,
-/// never from other apps:
+/// Big-company structure (tab bar, cards, labeled icon buttons, section
+/// headers, 8pt spacing) faithful to the original surreal minimalism:
 /// - Rothko: vast soft-edged fields of color, almost nothing on them
 /// - Magritte: a single floating orb, an arch doorway, a horizon line
 /// - Dalí: one soft melting form
@@ -33,6 +33,9 @@ enum Theme {
     static let rose = Color(red: 0.718, green: 0.478, blue: 0.447)      // #B77A72 dusty rose
     static let sage = Color(red: 0.545, green: 0.616, blue: 0.518)      // #8B9D84 sage
     static let ochre = Color(red: 0.780, green: 0.576, blue: 0.259)     // #C79342 ochre
+    // Product surfaces: translucent bone on ink, hairline gold stroke.
+    static let surface = Color.white.opacity(0.06)
+    static let surfaceStroke = Color(red: 0.929, green: 0.902, blue: 0.855).opacity(0.14)
 
     // Bundled OFL fonts (PostScript names; see Info.plist UIAppFonts).
     private static let italiana = "Italiana-Regular"
@@ -57,6 +60,11 @@ enum Theme {
     /// so the serif voices stay the only ornament).
     static func label(_ size: CGFloat = 10) -> Font {
         .system(size: size, weight: .regular, design: .default)
+    }
+    /// Product UI type for buttons, tabs, and data (SF, like big-company
+    /// apps); Italiana/Cormorant stay the display/body voices.
+    static func ui(_ size: CGFloat = 15, weight: Font.Weight = .semibold) -> Font {
+        .system(size: size, weight: weight, design: .default)
     }
 }
 
@@ -99,23 +107,73 @@ struct Hairline: View {
     }
 }
 
-/// Text-only action: a letterspaced word, no box, no icon, no fill.
-/// The whole interface is words on a color field.
-struct WordButtonStyle: ButtonStyle {
-    var color: Color = Theme.bone
+/// Primary action: gold fill, ink label, icon + text, 52pt tall.
+/// Press feedback is a gentle scale + fade — touchy, never bouncy.
+struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.label(11))
-            .tracking(4)
-            .textCase(.uppercase)
-            .foregroundStyle(color)
+            .font(Theme.ui(16))
+            .foregroundStyle(Theme.ink)
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 14)          // ≥44pt touch target
-            .padding(.horizontal, 6)
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.4 : 1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Theme.gold, in: RoundedRectangle(cornerRadius: 16))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Secondary action: translucent bone surface, hairline stroke, 48pt+.
+struct SecondaryButtonStyle: ButtonStyle {
+    var destructive = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.ui(15))
+            .foregroundStyle(destructive ? Theme.rose : Theme.bone)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .stroke(destructive ? Theme.rose.opacity(0.5) : Theme.surfaceStroke,
+                        lineWidth: 0.5))
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Section header: quiet title left, count right — product structure,
+/// gallery voice.
+struct SectionHeader: View {
+    let title: String
+    var detail: String?
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(Theme.ui(17, weight: .semibold))
+                .foregroundStyle(Theme.bone)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(Theme.ui(13, weight: .regular))
+                    .foregroundStyle(Theme.boneDim)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Product card on the color field: surface fill, hairline stroke,
+    /// 20pt radius. The only card style in the app.
+    func vaultCard(padding: CGFloat = 20) -> some View {
+        self.padding(padding)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20)
+                .stroke(Theme.surfaceStroke, lineWidth: 0.5))
     }
 }
 

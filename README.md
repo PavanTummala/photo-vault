@@ -14,7 +14,8 @@ encrypted `.vault` blob, indexes faces and thumbnails first, and lets
 you search, preview regions, and scrub videos **without decoding the
 archive**. Only the item you share is decoded, then the temp copy is
 deleted. Native iOS app + desktop core; zero network, zero third-party
-code; surreal-minimal design in Italiana/Cormorant Garamond.
+code; product-grade design (tab bar, storage hero, labeled buttons)
+faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 
 | Feature | How it works | Why it matters |
 |---|---|---|
@@ -25,7 +26,7 @@ code; surreal-minimal design in Italiana/Cormorant Garamond.
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
 | Verify before delete | SHA-256 + decode check on every chunk | Originals are deleted only after the vault copy is proven good |
 | Security | AES-256-GCM chunks, Face ID lock, biometric Keychain key, no network | Nothing leaves the phone; nothing for outsiders to hijack |
-| Design | Rothko fields, Magritte orb, arch windows, Italiana/Cormorant | Minimal, artistic, surreal — a gallery, not a file manager |
+| Design | Tab bar + storage hero + labeled buttons over Rothko fields, Magritte orb, arch masonry, Italiana/Cormorant | Big-company clarity, surreal-minimal soul |
 
 ## Diagrams
 
@@ -235,16 +236,18 @@ Italiana/Cormorant font files (checksum-verified) before building.
 
 ## Design
 
-Extremely minimal, artistic, surreal — an empty gallery, one painting
-per wall. No tab bar, no icons, no cards: a vast Rothko color field, one
-enormous word, one gold hairline, one floating Magritte orb, and
-photographs hung as arch windows with museum captions ("N° 01 — 2026").
+Product-grade structure faithful to the original surreal minimalism:
+a bottom tab bar (Vault · People · Add · Storage · Lock), a storage
+hero card ("2.1 GB → 512 MB · 76% saved", slim gold meter, "one blob ·
+sealed · on this iPhone"), section headers with counts, and labeled
+icon buttons (gold primary, bone secondary) — over a vast Rothko color
+field with one floating Magritte orb and photographs hung as arch
+windows in a masonry wall with museum captions ("N° 01 — 2026").
 Typography is the wow: bundled **Italiana** (ultra-minimal high-fashion
 serif) for giant lowercase display words and **Cormorant Garamond Light /
-Italic** for body text — both SIL OFL assets with licenses included, not
-code dependencies, never fetched at runtime. Navigation and actions are
-words only (`add · people · lock`). Rationale, palette, and do/don't:
-[docs/DESIGN.md](docs/DESIGN.md).
+Italic** for body text, SF for product UI — fonts are SIL OFL assets
+with licenses included, not code dependencies, never fetched at
+runtime. Rationale, palette, and do/don't: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Honest limits
 

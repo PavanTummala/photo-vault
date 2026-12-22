@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-23 (design, product-grade)
+- Redesign: big-company structure faithful to the surreal minimalism.
+  Bottom tab bar (Vault · People · Add · Storage · Lock) with SF Symbol
+  icons + labels and gold Add button; storage hero card (original →
+  vault, % saved, slim gold meter, "one blob · sealed · on this
+  iPhone"); People and Storage tabs with section headers/counts and
+  Archive/Security stat cards; labeled icon buttons everywhere (gold
+  primary "Enter with Face ID" / "Choose a photo" / "Share", secondary
+  "Verify" / "Delete original" / "Lock vault"); arch masonry with
+  offset columns and alternating heights; 8pt spacing, 44pt+ targets,
+  press feedback, text still shrink-safe. Palette, Italiana/Cormorant,
+  orb, and color fields unchanged. Presentation only; functionality
+  and security unchanged. See docs/DESIGN.md.
+
 ## 2026-12-23 (README brief + diagrams)
 - README now opens with a short Brief, a feature/how/why table, and
   Mermaid diagrams (architecture, blob format, flow, app screens) that

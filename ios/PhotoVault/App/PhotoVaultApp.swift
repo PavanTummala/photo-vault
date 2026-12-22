@@ -67,8 +67,8 @@ final class LockManager: ObservableObject {
     }
 }
 
-/// Almost empty: a floating orb, one enormous word, one hairline,
-/// one word to enter. Nothing else exists on this screen.
+/// Almost empty, product-clear: floating orb, one enormous word, one
+/// hairline, and one unmistakable gold button to enter.
 struct LockView: View {
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var store: VaultStore
@@ -99,10 +99,16 @@ struct LockView: View {
                         .padding(.horizontal, 48)
                 }
                 Spacer()
-                Button("enter") {
+                Button {
                     Task { await lock.unlock(store: store) }
+                } label: {
+                    Label("Enter with Face ID", systemImage: "faceid")
                 }
-                .buttonStyle(WordButtonStyle(color: Theme.gold))
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.horizontal, 32)
+                GalleryLabel(text: "AES-256-GCM · on this iPhone · no cloud")
+                    .padding(.top, 16)
+                    .padding(.horizontal, 24)
                 Spacer().frame(height: 34)
             }
         }

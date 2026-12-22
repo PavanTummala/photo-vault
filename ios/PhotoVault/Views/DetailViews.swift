@@ -43,26 +43,37 @@ struct PhotoDetailView: View {
             if let statusMessage {
                 Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
             }
-            HStack(spacing: 26) {
-                Button("share") { share() }
-                    .buttonStyle(WordButtonStyle(color: Theme.gold))
-                Button("verify") {
-                    statusMessage = store.verify(item)
-                        ? "Verified: all tiles decrypt and hashes match."
-                        : "Verification failed — do not delete the original."
-                }
-                .buttonStyle(WordButtonStyle())
-                if item.assetIdentifier != nil {
-                    Button("delete original", role: .destructive) {
-                        showDeleteOriginal = true
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button { share() } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
                     }
-                    .buttonStyle(WordButtonStyle())
+                    .buttonStyle(PrimaryButtonStyle())
+                    Button {
+                        statusMessage = store.verify(item)
+                            ? "Verified: all tiles decrypt and hashes match."
+                            : "Verification failed — do not delete the original."
+                    } label: {
+                        Label("Verify", systemImage: "checkmark.shield")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+                if item.assetIdentifier != nil {
+                    Button(role: .destructive) {
+                        showDeleteOriginal = true
+                    } label: {
+                        Label("Delete original", systemImage: "trash")
+                    }
+                    .buttonStyle(SecondaryButtonStyle(destructive: true))
                 }
             }
-            .padding()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle("Photograph")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Theme.ink, for: .navigationBar)
         .sheet(item: $shareURL) { url in
             ShareSheet(url: url) {
                 SecureTemp.delete(url)
@@ -169,20 +180,27 @@ struct VideoDetailView: View {
             if let statusMessage {
                 Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
             }
-            HStack(spacing: 26) {
-                Button("share") { share() }
-                    .buttonStyle(WordButtonStyle(color: Theme.gold))
-                Button("verify") {
+            HStack(spacing: 12) {
+                Button { share() } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Button {
                     statusMessage = store.verify(item)
                         ? "Verified: archive chunk decrypts and hash matches."
                         : "Verification failed — do not delete the original."
+                } label: {
+                    Label("Verify", systemImage: "checkmark.shield")
                 }
-                .buttonStyle(WordButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
             }
+            .padding(.horizontal, 20)
             Spacer()
             }
         }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle("Film")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Theme.ink, for: .navigationBar)
         .task { startProxy() }
         .onDisappear {
             player?.pause()
