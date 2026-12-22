@@ -133,7 +133,7 @@
 		42AEFBAE01D2DFD981F7DA7D /* PhotoVault */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0E11E779C11FE7EC37C19F16;
-			buildPhases = (F2AB5FB218DA8B84623F4557, 55B558C7EF820E6E00E5993B,);
+			buildPhases = (F400A2B3C4D5E6F708192A3B /* Fetch OFL fonts */, F2AB5FB218DA8B84623F4557 /* Sources */, 55B558C7EF820E6E00E5993B /* Resources */,);
 			buildRules = ();
 			dependencies = ();
 			name = PhotoVault;
@@ -142,6 +142,25 @@
 			productType = "com.apple.product-type.application";
 		};
 		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {42AEFBAE01D2DFD981F7DA7D = {CreatedOnToolsVersion = 15.0; }; }; }; buildConfigurationList = A2501B56D7B8BB2DD22282D8; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = B9340614599AB78F485950C7; productRefGroup = 547D009064F7C3F13BEF3460; projectDirPath = ""; projectRoot = ""; targets = (42AEFBAE01D2DFD981F7DA7D /* PhotoVault */,); };
+		F400A2B3C4D5E6F708192A3B /* Fetch OFL fonts */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${SRCROOT}/fetch-fonts.sh",
+			);
+			name = "Fetch OFL fonts (build-time only, SHA-256 verified)";
+			outputPaths = (
+				"${SRCROOT}/PhotoVault/Resources/Fonts/Italiana-Regular.ttf",
+				"${SRCROOT}/PhotoVault/Resources/Fonts/CormorantGaramond.ttf",
+				"${SRCROOT}/PhotoVault/Resources/Fonts/CormorantGaramond-Italic.ttf",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# The OFL font binaries are not in git (binary assets); fetch the\n# pinned, SHA-256-verified copies before Copy Bundle Resources.\n# Build-time only: the app itself contains no network code.\nsh \"${SRCROOT}/fetch-fonts.sh\"\n";
+		};
 		F2AB5FB218DA8B84623F4557 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB558F7ECD4855BE88974A51, 4BDC23E7A23E4DA0E82F9D15, 96BEBC22644CDE7518AF5D4B, 18095AC2B5E67620A7E0D77C, B687BE64DAB69C2D5161BFA9, 5B32F63A755614240430466D, 8821F4470F581B5091F802CB, 56C8E34B0C2D15D863D0E573, A1B2C3D4E5F60718293A4B5C,); runOnlyForDeploymentPostprocessing = 0; };
 		55B558C7EF820E6E00E5993B /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (7C52592CFB298BEFDC580235, 7929B96C29300C0B498862EB, F001A2B3C4D5E6F708192A3B, F002A2B3C4D5E6F708192A3B, F003A2B3C4D5E6F708192A3B, F004A2B3C4D5E6F708192A3B, F005A2B3C4D5E6F708192A3B,); runOnlyForDeploymentPostprocessing = 0; };
 		2D53B50AE2273FABAAF8B8FA /* Debug */ = {
@@ -174,6 +193,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = PhotoVault/PhotoVault.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PhotoVault/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -199,6 +219,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = PhotoVault/PhotoVault.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = PhotoVault/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;

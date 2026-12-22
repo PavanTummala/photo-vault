@@ -15,6 +15,18 @@ targets:
       path: PhotoVault/Info.plist
     entitlements:
       path: PhotoVault/PhotoVault.entitlements
+    preBuildScripts:
+      # Font binaries are not in git; fetch pinned, SHA-256-verified
+      # copies before Copy Bundle Resources. Build-time only.
+      - name: Fetch OFL fonts (build-time only, SHA-256 verified)
+        script: sh "${SRCROOT}/fetch-fonts.sh"
+        inputFiles:
+          - ${SRCROOT}/fetch-fonts.sh
+        outputFiles:
+          - ${SRCROOT}/PhotoVault/Resources/Fonts/Italiana-Regular.ttf
+          - ${SRCROOT}/PhotoVault/Resources/Fonts/CormorantGaramond.ttf
+          - ${SRCROOT}/PhotoVault/Resources/Fonts/CormorantGaramond-Italic.ttf
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pavantummala.photovault
@@ -25,3 +37,4 @@ targets:
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO

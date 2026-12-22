@@ -30,7 +30,13 @@ how you can verify it yourself.
   Font License 1.1 (licenses in `ios/PhotoVault/Resources/Fonts/`).
   Fonts are not executable code, are parsed only by Apple's text stack,
   and are never fetched at runtime — the app has no network code with
-  which to fetch anything.
+  which to fetch anything. The font binaries are not stored in git; an
+  Xcode Run Script build phase (and `ios/fetch-fonts.sh`) downloads them
+  **at build time only**, from pinned google/fonts URLs, verifying
+  SHA-256 before use and failing the build on any mismatch. That is the
+  only network access in the entire build, it happens on the builder's
+  machine before the app exists, and the shipped app still contains
+  zero networking code.
 - **No network code at all.** The app contains no `URLSession`, no sockets,
   no analytics, no ads, no trackers, no remote config, no crash reporting
   SDK. It physically cannot phone home, upload your photos, or receive

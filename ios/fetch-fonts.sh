@@ -16,12 +16,25 @@ DIR="$(cd "$(dirname "$0")" && pwd)/PhotoVault/Resources/Fonts"
 mkdir -p "$DIR"
 BASE="https://raw.githubusercontent.com/google/fonts/main/ofl"
 
+verify() { # filename sha256
+    [ -f "$DIR/$1" ] && echo "$2  $DIR/$1" | shasum -a 256 -c - >/dev/null 2>&1
+}
 fetch() { # url filename sha256
-    if [ -f "$DIR/$2" ]; then echo "have $2"; return; fi
+    if verify "$2" "$3"; then echo "have $2 (SHA-256 ok)"; return; fi
     echo "fetching $2"
-    curl -fsSL -o "$DIR/$2" "$1"
-    echo "$3  $DIR/$2" | shasum -a 256 -c - >/dev/null || {
-        echo "CHECKSUM MISMATCH for $2 — deleting"; rm -f "$DIR/$2"; exit 1; }
+    TMP="$DIR/.$2.tmp"
+    rm -f "$TMP"
+    if ! curl -fsSL --retry 3 -o "$TMP" "$1"; then
+        echo "error: could not download $2 from $1" >&2
+        echo "Check your internet connection and build again." >&2
+        rm -f "$TMP"; exit 1
+    fi
+    if ! echo "$3  $TMP" | shasum -a 256 -c - >/dev/null 2>&1; then
+        echo "error: CHECKSUM MISMATCH for $2 — refusing to use it." >&2
+        rm -f "$TMP"; exit 1
+    fi
+    mv "$TMP" "$DIR/$2"
+    echo "fetched $2 (SHA-256 ok)"
 }
 
 fetch "$BASE/italiana/Italiana-Regular.ttf" \

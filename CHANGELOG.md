@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-23 (CI green: fonts fetched by build phase)
+- CI was failing at xcodebuild (exit 70): the workflow does not run
+  `ios/fetch-fonts.sh` and the OFL font binaries are not in git, so
+  Copy Bundle Resources had missing inputs. Fix inside the project:
+  a Run Script build phase before Copy Bundle Resources fetches the
+  three pinned fonts with SHA-256 verification (declared inputs/
+  outputs, user-script sandboxing off), mirrored in `ios/project.yml`.
+  `fetch-fonts.sh` now verifies existing files and downloads
+  atomically. Build-time network only; runtime still zero network.
+- `scripts/build-macos.sh` hardened: preflight (macOS 14+, Xcode 15+,
+  disk space, fonts), `set -euo pipefail`, clear success/failure
+  message — install cannot fail silently.
+
 ## 2026-12-23 (semantic search, light palette, build audit)
 - Semantic search with existing Apple frameworks only (no bundled
   model, app stays <15 MB): at import, VNClassifyImageRequest labels

@@ -253,8 +253,11 @@ vault, face search, region tile viewer, video proxy/storyboard preview.
 [SECURITY.md](SECURITY.md) for the threat model and guarantees, and
 [docs/IOS.md](docs/IOS.md) for exact step-by-step instructions to build
 and install it on your iPhone (free Xcode route, TestFlight, App Store).
-After cloning, run `ios/fetch-fonts.sh` once to fetch the bundled
-Italiana/Cormorant font files (checksum-verified) before building.
+The bundled Italiana/Cormorant font files are fetched automatically
+at build time (pinned URLs, SHA-256 verified, build fails on mismatch)
+by an Xcode build phase — no manual step. `ios/fetch-fonts.sh` does the
+same fetch standalone. This is build-time only; the app itself has no
+network code.
 
 ## Design
 
