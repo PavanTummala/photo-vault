@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23 (design)
+- Surreal minimal redesign of the iOS app: Rothko color-field backgrounds,
+  Magritte orb + arch-masked thumbnails, Dalí soft-blob motif, ink/bone/
+  gold palette, serif display type, pill actions, minimal chrome.
+  Presentation only; functionality and security unchanged.
+  See docs/DESIGN.md.
+
 ## 2026-12-23 (iOS app)
 - Native SwiftUI iOS app in ios/: Face ID/passcode lock with auto-lock and
   privacy shield, AES-256-GCM per-chunk encryption, master key in Keychain

@@ -14,40 +14,48 @@ struct VaultView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
+                SurrealBackground()
+                Group {
                 if let results = searchResults {
                     grid(items: results.map(\.item), emptyText: "No matches in the vault.")
                 } else {
                     grid(items: store.items,
                          emptyText: "Your vault is empty.\nImport photos or videos to encrypt them here.")
                 }
+                }
             }
-            .navigationTitle(searchResults == nil ? "Photo Vault" : "Search results")
+            .navigationTitle(searchResults == nil ? "Vault" : "Matches")
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     if searchResults != nil {
                         Button("Clear search") { searchResults = nil }
                     }
-                    Button { lock.lock() } label: { Image(systemName: "lock.fill") }
+                    Button { lock.lock() } label: { Image(systemName: "lock").foregroundStyle(Theme.gold) }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { showSearchPicker = true } label: {
-                        Image(systemName: "person.crop.circle.badge.magnifyingglass")
+                        Image(systemName: "person.crop.circle").foregroundStyle(Theme.gold)
                     }
                     Button { showImporter = true } label: {
-                        Image(systemName: "plus.circle.fill")
+                        Image(systemName: "plus").foregroundStyle(Theme.gold)
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 if importer.isImporting {
                     ProgressView(importer.progressText)
+                        .tint(Theme.gold)
+                        .foregroundStyle(Theme.bone)
                         .padding()
-                        .background(.ultraThinMaterial)
+                        .background(Theme.ink.opacity(0.85), in: Capsule())
+                        .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 0.5))
                 } else if !store.items.isEmpty {
                     Text("\(store.items.count) items · \(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) in vault")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.label(10))
+                        .tracking(2)
+                        .foregroundStyle(Theme.boneDim)
                         .padding(8)
                 }
             }
@@ -81,12 +89,20 @@ struct VaultView: View {
     private func grid(items: [VaultItem], emptyText: String) -> some View {
         ScrollView {
             if items.isEmpty {
-                Text(emptyText)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 80)
+                VStack(spacing: 22) {
+                    SoftBlobShape()
+                        .fill(Theme.bone.opacity(0.9))
+                        .frame(width: 64, height: 64)
+                    Text(emptyText)
+                        .font(Theme.display(19))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Theme.boneDim)
+                        .lineSpacing(6)
+                        .padding(.horizontal, 48)
+                }
+                .padding(.top, 110)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 3)], spacing: 3) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 20)], spacing: 26) {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
                         ThumbView(item: item)
@@ -94,7 +110,11 @@ struct VaultView: View {
                     .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .padding(.bottom, 40)
         }
+        .scrollContentBackground(.hidden)
         .navigationDestination(for: VaultItem.self) { item in
             if item.kind == .photo {
                 PhotoDetailView(item: item)
@@ -134,18 +154,20 @@ struct ThumbView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Rectangle().fill(.quaternary)
-                    .overlay { ProgressView() }
+                Theme.dusk.opacity(0.5)
+                    .overlay { ProgressView().tint(Theme.gold) }
             }
             if item.kind == .video {
-                Image(systemName: "play.circle.fill")
-                    .foregroundStyle(.white)
-                    .shadow(radius: 2)
-                    .padding(4)
+                Image(systemName: "play.fill")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.bone)
+                    .padding(7)
+                    .background(Theme.ink.opacity(0.55), in: Circle())
+                    .padding(8)
             }
         }
-        .aspectRatio(1, contentMode: .fill)
-        .clipped()
+        .aspectRatio(0.78, contentMode: .fill)
+        .archFramed()
         .task {
             if let data = try? store.readChunk(item.thumbFile) {
                 image = UIImage(data: data)

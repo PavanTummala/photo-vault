@@ -143,6 +143,14 @@ vault, face search, region tile viewer, video proxy/storyboard preview.
 [docs/IOS.md](docs/IOS.md) for exact step-by-step instructions to build
 and install it on your iPhone (free Xcode route, TestFlight, App Store).
 
+## Design
+
+Minimal, artistic, surreal — a quiet gallery at dusk. Rothko color fields,
+a Magritte floating orb and arch-masked thumbnails, Dalí soft forms,
+Hokusai ink blues, Klimt gold hairlines; serif display type and
+letterspaced gallery captions. One motif per screen, negative space over
+decoration. Rationale, palette, and do/don't: [docs/DESIGN.md](docs/DESIGN.md).
+
 ## Honest limits
 
 - This is the working product core + demo, not yet the iPhone app.
