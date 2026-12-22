@@ -6,7 +6,7 @@ import UIKit
 /// Big-company structure (tab bar, cards, labeled icon buttons, section
 /// headers, 8pt spacing) faithful to the original surreal minimalism:
 /// - Rothko: vast soft-edged fields of color, almost nothing on them
-/// - Magritte: a single floating orb, an arch doorway, a horizon line
+/// - Magritte: a single floating orb, a horizon line
 /// - Dalí: one soft melting form
 /// - Hokusai: deep ink blues
 /// - Klimt: a single muted-gold hairline
@@ -177,23 +177,6 @@ extension View {
     }
 }
 
-/// Arch doorway mask (Magritte): semicircular top, straight sides.
-struct ArchShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let radius = rect.width / 2
-        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
-        path.addArc(center: CGPoint(x: rect.midX, y: rect.minY + radius),
-                    radius: radius,
-                    startAngle: .degrees(180), endAngle: .degrees(0),
-                    clockwise: false)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// Soft melting form (Dalí): an asymmetric closed bezier blob.
 struct SoftBlobShape: Shape {
     func path(in rect: CGRect) -> Path {
@@ -284,12 +267,3 @@ struct SurrealBackground: View {
     }
 }
 
-extension View {
-    /// Arch window floating on the field — hairline frame, no shadow,
-    /// no card. The photograph is the only object.
-    func archFramed() -> some View {
-        self
-            .clipShape(ArchShape())
-            .overlay(ArchShape().stroke(Theme.gold.opacity(0.45), lineWidth: 0.5))
-    }
-}

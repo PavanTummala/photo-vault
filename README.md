@@ -26,7 +26,7 @@ faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
 | Verify before delete | SHA-256 + decode check on every chunk | Originals are deleted only after the vault copy is proven good |
 | Security | AES-256-GCM chunks, Face ID lock, biometric Keychain key, no network | Nothing leaves the phone; nothing for outsiders to hijack |
-| Design | Tab bar + storage hero + labeled buttons over Rothko fields, Magritte orb, arch masonry, Italiana/Cormorant | Big-company clarity, surreal-minimal soul |
+| Design | Search-first home ("show all images on my birthday"), tab bar + storage hero + labeled buttons over Rothko fields, Magritte orb, Italiana/Cormorant; clean rectangular results grid | Ask in words, filter first, gallery second |
 
 ## Diagrams
 
@@ -87,13 +87,14 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> Lock
-    Lock --> VaultWall: Face ID
-    VaultWall --> People: word nav
-    VaultWall --> Preview: tap arch window
+    Lock --> Search: Face ID
+    Search --> Results: type a query, filter chips
+    Search --> People: tab bar
+    Results --> Preview: tap a photo
     People --> Preview: pick a match
     Preview --> Share: decode one item
-    Share --> VaultWall: temp deleted
-    VaultWall --> Lock: lock word / background
+    Share --> Results: temp deleted
+    Search --> Lock: lock tab / background
 ```
 
 ## The idea
@@ -237,12 +238,13 @@ Italiana/Cormorant font files (checksum-verified) before building.
 ## Design
 
 Product-grade structure faithful to the original surreal minimalism:
-a bottom tab bar (Vault · People · Add · Storage · Lock), a storage
-hero card ("2.1 GB → 512 MB · 76% saved", slim gold meter, "one blob ·
-sealed · on this iPhone"), section headers with counts, and labeled
-icon buttons (gold primary, bone secondary) — over a vast Rothko color
-field with one floating Magritte orb and photographs hung as arch
-windows in a masonry wall with museum captions ("N° 01 — 2026").
+a bottom tab bar (Search · People · Add · Storage · Lock), a
+search-first home ("what are you looking for?" — example queries and
+text facets, filter chips, then a clean rectangular results grid), a
+storage hero card ("2.1 GB → 512 MB · 76% saved", slim gold meter,
+"one blob · sealed · on this iPhone"), section headers with counts,
+and labeled icon buttons (gold primary, bone secondary) — over a vast
+Rothko color field with one floating Magritte orb.
 Typography is the wow: bundled **Italiana** (ultra-minimal high-fashion
 serif) for giant lowercase display words and **Cormorant Garamond Light /
 Italic** for body text, SF for product UI — fonts are SIL OFL assets

@@ -152,7 +152,9 @@ struct VideoDetailView: View {
             if let player {
                 VideoPlayer(player: player)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay(Rectangle().stroke(Theme.gold.opacity(0.45), lineWidth: 0.5))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6)
+                        .stroke(Theme.surfaceStroke, lineWidth: 0.5))
                     .padding(.horizontal, 28)
             } else {
                 Rectangle().fill(.black)
@@ -247,8 +249,9 @@ struct StoryboardFrame: View {
             }
         }
         .frame(width: 96, height: 64)
-        .clipped()
-        .overlay(Rectangle().stroke(Theme.gold.opacity(0.4), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6)
+            .stroke(Theme.surfaceStroke, lineWidth: 0.5))
         .task {
             if let data = try? store.readChunk(file) { image = UIImage(data: data) }
         }

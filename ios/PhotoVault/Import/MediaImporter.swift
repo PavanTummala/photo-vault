@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import Photos
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -72,18 +73,27 @@ final class MediaImporter: ObservableObject {
         let thumbData = thumb.jpegData(compressionQuality: 0.7) ?? Data()
         let thumbStored = try store.storeChunk(thumbData)
 
+        let asset = Self.asset(for: picked)
         let item = VaultItem(
             id: UUID(), kind: .photo,
             name: picked.itemIdentifier ?? "Photo",
-            createdAt: Date(),
+            createdAt: asset?.creationDate ?? Date(),
             width: cgImage.width, height: cgImage.height,
             originalBytes: data.count, vaultBytes: vaultBytes,
             thumbFile: thumbStored.file,
             tiles: tiles, tileSize: tileSize,
             faceEmbeddings: FaceSearch.embeddings(in: capped),
-            assetIdentifier: picked.itemIdentifier
+            assetIdentifier: picked.itemIdentifier,
+            isScreenshot: asset?.mediaSubtypes.contains(.photoScreenshot)
         )
         store.add(item)
+    }
+
+    /// Source asset metadata (creation date, screenshot subtype) for
+    /// search filters. Read-only; no location is stored.
+    private static func asset(for picked: PhotosPickerItem) -> PHAsset? {
+        guard let id = picked.itemIdentifier else { return nil }
+        return PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
     }
 
     static func encodeHEIC(_ image: CGImage, quality: Double) -> Data? {
@@ -146,7 +156,7 @@ final class MediaImporter: ObservableObject {
         let item = VaultItem(
             id: UUID(), kind: .video,
             name: picked.itemIdentifier ?? "Video",
-            createdAt: Date(),
+            createdAt: Self.asset(for: picked)?.creationDate ?? Date(),
             width: Int(naturalSize.width), height: Int(naturalSize.height),
             originalBytes: data.count, vaultBytes: mainData.count,
             thumbFile: poster,

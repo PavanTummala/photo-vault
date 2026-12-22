@@ -30,6 +30,10 @@ struct VaultItem: Codable, Identifiable, Hashable {
     var faceEmbeddings: [[Float]] = []
     /// PHAsset local identifier, kept only to offer verified delete-originals.
     var assetIdentifier: String?
+    /// Screenshot subtype captured at import (nil for older items).
+    var isScreenshot: Bool?
+    /// Place label if known at import; matched by text search.
+    var placeName: String?
 }
 
 struct VaultManifest: Codable {

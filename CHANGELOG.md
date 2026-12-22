@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-23 (design, search-first)
+- Home is no longer a gallery: "what are you looking for?" with a large
+  search field, example queries ("show all images on my birthday",
+  "photos of me", "videos", "screenshots", "everything from this
+  year"), and text facets (People / Time / Type / Places). Queries are
+  parsed on-device against the index (birthday, people/faces, type,
+  year/month/today, place/name text) and shown as filter chips before
+  any photograph appears. Birthday month/day is asked once and stored
+  locally (Storage → About you); import now captures the asset's real
+  creation date and screenshot subtype for filtering.
+- Arches removed everywhere: results are a clean three-column
+  rectangular grid (3pt gaps, 6pt corners, natural aspect) grouped
+  under month headers; preview/storyboard rectangular too.
+- Tab bar is now Search · People · Add (gold) · Storage · Lock;
+  palette, Italiana/Cormorant, orb, storage hero, and labeled buttons
+  unchanged. Zero third-party code, no network, security unchanged.
+
 ## 2026-12-23 (design, product-grade)
 - Redesign: big-company structure faithful to the surreal minimalism.
   Bottom tab bar (Vault · People · Add · Storage · Lock) with SF Symbol

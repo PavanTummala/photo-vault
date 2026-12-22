@@ -2,30 +2,40 @@ import Photos
 import PhotosUI
 import SwiftUI
 
-/// Product-grade structure, surreal-minimal skin: a bottom tab bar
-/// (Vault · People · Add · Storage · Lock), a storage hero card, section
-/// headers, and arch-masonry photographs on the Rothko field.
+/// Search-first, text-first: the home screen is a question, not a
+/// gallery. You say what you want ("show all images on my birthday"),
+/// the app parses it on-device into filter chips, and only then does a
+/// clean rectangular results grid appear. No arches anywhere.
+/// Tabs: Search · People · Add · Storage · Lock.
 struct VaultView: View {
     @EnvironmentObject private var store: VaultStore
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var importer: MediaImporter
-    @State private var tab: Tab = .vault
+    @State private var tab: Tab = .search
     @State private var picked: [PhotosPickerItem] = []
     @State private var searchPicked: PhotosPickerItem?
-    @State private var searchResults: [(item: VaultItem, score: Float)]?
+    @State private var faceResults: [(item: VaultItem, score: Float)]?
     @State private var showImporter = false
     @State private var showSearchPicker = false
+    @State private var queryText = ""
+    @State private var submittedQuery: String?
+    @State private var birthdayDraft = Date()
+    @FocusState private var searchFocused: Bool
+    /// Birthday month/day only, stored locally (UserDefaults) so
+    /// "my birthday" queries can filter. 0 = not set yet.
+    @AppStorage("birthdayMonth") private var birthdayMonth = 0
+    @AppStorage("birthdayDay") private var birthdayDay = 0
 
-    enum Tab { case vault, people, storage }
+    enum Tab { case search, people, storage }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                SurrealBackground(showOrb: tab == .vault)
+                SurrealBackground(showOrb: tab == .search)
                 VStack(spacing: 0) {
                     Group {
                         switch tab {
-                        case .vault: vaultTab
+                        case .search: searchTab
                         case .people: peopleTab
                         case .storage: storageTab
                         }
@@ -50,7 +60,7 @@ struct VaultView: View {
             .onChange(of: searchPicked) { _, newValue in
                 guard let newValue else { return }
                 searchPicked = nil
-                Task { await runSearch(with: newValue) }
+                Task { await runFaceSearch(with: newValue) }
             }
             .alert("Vault", isPresented: Binding(
                 get: { store.lastError != nil },
@@ -71,27 +81,374 @@ struct VaultView: View {
         .tint(Theme.gold)
     }
 
-    // MARK: - Vault tab
+    // MARK: - Search tab (home)
 
-    private var vaultTab: some View {
+    private var searchTab: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
-                header(title: "vault",
-                       subtitle: "Your photographs, sealed in one blob.")
-                storageHero
-                SectionHeader(title: "Library",
-                              detail: "\(store.items.count) items")
-                if store.items.isEmpty {
-                    emptyState
-                } else {
-                    masonry(items: store.items)
+                VStack(alignment: .leading, spacing: 8) {
+                    DisplayTitle(word: "what are you", size: 52)
+                    DisplayTitle(word: "looking for?", size: 52)
+                    Hairline().frame(width: 56)
+                    Text("Ask in plain words. The vault filters itself — nothing is decoded to search.")
+                        .font(Theme.italic(19))
+                        .foregroundStyle(Theme.boneDim)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                searchField
+                if let submittedQuery {
+                    resultsSection(for: submittedQuery)
+                } else {
+                    examplesSection
+                    facetsSection
+                }
+                storageLine
+                if store.items.isEmpty { emptyState }
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
         .scrollContentBackground(.hidden)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Theme.gold)
+            TextField("", text: $queryText,
+                      prompt: Text("show all images on my birthday")
+                          .foregroundColor(Theme.boneDim))
+                .font(Theme.ui(16, weight: .regular))
+                .foregroundStyle(Theme.bone)
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { submit(queryText) }
+            if submittedQuery != nil || !queryText.isEmpty {
+                Button {
+                    queryText = ""
+                    submittedQuery = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.boneDim)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .frame(minHeight: 56)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16)
+            .stroke(searchFocused ? Theme.gold.opacity(0.7) : Theme.surfaceStroke,
+                    lineWidth: 0.5))
+    }
+
+    private func submit(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        queryText = trimmed
+        submittedQuery = trimmed
+        searchFocused = false
+    }
+
+    private var examplesSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(title: "Try asking")
+            ForEach(["show all images on my birthday",
+                     "photos of me",
+                     "videos",
+                     "screenshots",
+                     "everything from this year"], id: \.self) { example in
+                Button { submit(example) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "text.magnifyingglass")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.gold)
+                            .frame(width: 24)
+                        Text(example)
+                            .font(Theme.body(21))
+                            .foregroundStyle(Theme.bone)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 8)
+                        Image(systemName: "arrow.up.left")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.boneDim)
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+                Divider().overlay(Theme.surfaceStroke)
+            }
+        }
+    }
+
+    private var facetsSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionHeader(title: "Filter by")
+            facetRow("People", "photos with people in them") { submit("photos with people") }
+            facetRow("Time", "this year, a month, your birthday") { submit("everything from this year") }
+            facetRow("Type", "photos, videos, screenshots") { submit("videos") }
+            facetRow("Places", "type a place name in the search above") {
+                queryText = "photos in "
+                searchFocused = true
+            }
+        }
+    }
+
+    private func facetRow(_ title: String, _ detail: String,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Text(title)
+                    .font(Theme.ui(16))
+                    .foregroundStyle(Theme.bone)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: 72, alignment: .leading)
+                Text(detail)
+                    .font(Theme.ui(14, weight: .regular))
+                    .foregroundStyle(Theme.boneDim)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.boneDim)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    /// Small storage line on home; the full hero lives in Storage.
+    private var storageLine: some View {
+        Button { tab = .storage } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.gold)
+                Text(store.items.isEmpty
+                     ? "One blob · sealed · on this iPhone"
+                     : "\(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) · one blob, sealed")
+                    .font(Theme.ui(13, weight: .regular))
+                    .foregroundStyle(Theme.boneDim)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.boneDim)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    // MARK: - Results (only after a filter)
+
+    @ViewBuilder
+    private func resultsSection(for query: String) -> some View {
+        let parsed = parse(query)
+        let results = store.items.filter(parsed.matches)
+        VStack(alignment: .leading, spacing: 16) {
+            if !parsed.chips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(parsed.chips, id: \.self) { chip in
+                            Text(chip)
+                                .font(Theme.ui(13))
+                                .foregroundStyle(Theme.ink)
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 32)
+                                .background(Theme.gold, in: Capsule())
+                        }
+                    }
+                }
+            }
+            if parsed.needsBirthday {
+                birthdayPrompt
+            } else {
+                SectionHeader(title: "Found",
+                              detail: "\(results.count) of \(store.items.count)")
+                if results.isEmpty {
+                    Text("Nothing in the vault matches that yet.")
+                        .font(Theme.italic(19))
+                        .foregroundStyle(Theme.boneDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    gallery(items: results)
+                }
+            }
+        }
+    }
+
+    private var birthdayPrompt: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("When is your birthday?")
+                .font(Theme.ui(17))
+                .foregroundStyle(Theme.bone)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text("Stored only on this iPhone, so “my birthday” can find those days every year.")
+                .font(Theme.italic(17))
+                .foregroundStyle(Theme.boneDim)
+                .fixedSize(horizontal: false, vertical: true)
+            DatePicker("Birthday", selection: $birthdayDraft,
+                       displayedComponents: .date)
+                .datePickerStyle(.compact)
+                .labelsHidden()
+                .tint(Theme.gold)
+            Button { saveBirthday(birthdayDraft) } label: {
+                Label("Save birthday", systemImage: "birthday.cake")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+        }
+        .vaultCard()
+    }
+
+    private func saveBirthday(_ date: Date) {
+        let parts = Calendar.current.dateComponents([.month, .day], from: date)
+        birthdayMonth = parts.month ?? 0
+        birthdayDay = parts.day ?? 0
+    }
+
+    /// Clean results grid: small gaps, 6pt corners, natural aspect,
+    /// grouped under date headers. Rectangles only.
+    private func gallery(items: [VaultItem]) -> some View {
+        let groups = Dictionary(grouping: items) { item in
+            Calendar.current.dateComponents([.year, .month], from: item.createdAt)
+        }
+        let keys = groups.keys.sorted {
+            ($0.year ?? 0, $0.month ?? 0) > ($1.year ?? 0, $1.month ?? 0)
+        }
+        return VStack(alignment: .leading, spacing: 24) {
+            ForEach(keys, id: \.self) { key in
+                let group = groups[key] ?? []
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionHeader(title: monthTitle(key),
+                                  detail: "\(group.count)")
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3),
+                                             count: 3),
+                              spacing: 3) {
+                        ForEach(group) { item in
+                            NavigationLink(value: item) {
+                                ThumbView(item: item)
+                            }
+                            .buttonStyle(PressableStyle())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func monthTitle(_ parts: DateComponents) -> String {
+        guard let date = Calendar.current.date(from: parts) else { return "Undated" }
+        return date.formatted(.dateTime.month(.wide).year())
+    }
+
+    // MARK: - Query parsing (on-device, index only)
+
+    private struct ParsedQuery {
+        var chips: [String] = []
+        var needsBirthday = false
+        var matches: (VaultItem) -> Bool = { _ in true }
+    }
+
+    private func parse(_ query: String) -> ParsedQuery {
+        let calendar = Calendar.current
+        let words = query.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        let wordSet = Set(words)
+        var parsed = ParsedQuery()
+        var predicates: [(VaultItem) -> Bool] = []
+        var consumed = Set<String>()
+
+        func consume(_ candidates: [String]) -> Bool {
+            let hit = candidates.filter { wordSet.contains($0) }
+            consumed.formUnion(hit)
+            return !hit.isEmpty
+        }
+
+        if consume(["birthday", "bday"]) {
+            if birthdayMonth == 0 {
+                parsed.needsBirthday = true
+                parsed.chips.append("My birthday")
+            } else {
+                let month = birthdayMonth, day = birthdayDay
+                predicates.append {
+                    let p = calendar.dateComponents([.month, .day], from: $0.createdAt)
+                    return p.month == month && p.day == day
+                }
+                let name = calendar.monthSymbols[max(0, min(11, month - 1))]
+                parsed.chips.append("Birthday · \(day) \(name)")
+            }
+        }
+        if consume(["screenshot", "screenshots"]) {
+            predicates.append { $0.isScreenshot == true }
+            parsed.chips.append("Screenshots")
+        } else if consume(["video", "videos", "film", "films", "movie", "movies", "clip", "clips"]) {
+            predicates.append { $0.kind == .video }
+            parsed.chips.append("Videos")
+        } else if consume(["photo", "photos", "image", "images", "picture", "pictures"]) {
+            predicates.append { $0.kind == .photo }
+            parsed.chips.append("Photos")
+        }
+        if consume(["me", "myself", "people", "person", "face", "faces", "friend", "friends"]) {
+            predicates.append { !$0.faceEmbeddings.isEmpty }
+            parsed.chips.append("With people")
+        }
+        // Time: explicit year, this/last year, month names, today.
+        let thisYear = calendar.component(.year, from: Date())
+        if consume(["this"]) && consume(["year"]) {
+            predicates.append { calendar.component(.year, from: $0.createdAt) == thisYear }
+            parsed.chips.append("\(thisYear)")
+        } else if consume(["last"]) && consume(["year"]) {
+            predicates.append { calendar.component(.year, from: $0.createdAt) == thisYear - 1 }
+            parsed.chips.append("\(thisYear - 1)")
+        }
+        for word in words where word.count == 4 {
+            if let year = Int(word), (1990...2100).contains(year) {
+                consumed.insert(word)
+                predicates.append { calendar.component(.year, from: $0.createdAt) == year }
+                parsed.chips.append(word)
+            }
+        }
+        for (index, symbol) in calendar.monthSymbols.enumerated() {
+            let name = symbol.lowercased()
+            if wordSet.contains(name) || wordSet.contains(String(name.prefix(3))) {
+                consumed.insert(name)
+                consumed.insert(String(name.prefix(3)))
+                predicates.append { calendar.component(.month, from: $0.createdAt) == index + 1 }
+                parsed.chips.append(symbol)
+            }
+        }
+        if consume(["today"]) {
+            predicates.append { calendar.isDateInToday($0.createdAt) }
+            parsed.chips.append("Today")
+        }
+        _ = consume(["everything", "all", "show", "find", "get", "give",
+                     "the", "a", "an", "of", "on", "in", "from", "my",
+                     "with", "and", "please", "vault", "items", "item"])
+        // Whatever is left is treated as a place / name search against
+        // the index metadata (never by decoding media).
+        let leftover = words.filter { !consumed.contains($0) && $0.count >= 3 }
+        if !leftover.isEmpty {
+            predicates.append { item in
+                let haystack = "\(item.name) \(item.placeName ?? "")".lowercased()
+                return leftover.contains { haystack.contains($0) }
+            }
+            parsed.chips.append("“\(leftover.joined(separator: " "))”")
+        }
+        if parsed.chips.isEmpty { parsed.chips.append("Everything") }
+        parsed.matches = { item in predicates.allSatisfy { $0(item) } }
+        return parsed
     }
 
     // MARK: - People tab
@@ -105,16 +462,16 @@ struct VaultView: View {
                     Label("Choose a photo", systemImage: "person.crop.rectangle")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                if let searchResults {
+                if let faceResults {
                     SectionHeader(title: "Found",
-                                  detail: "\(searchResults.count) matches")
-                    if searchResults.isEmpty {
+                                  detail: "\(faceResults.count) matches")
+                    if faceResults.isEmpty {
                         Text("No one by that face in the vault yet.")
                             .font(Theme.italic(19))
                             .foregroundStyle(Theme.boneDim)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        masonry(items: searchResults.map(\.item))
+                        gallery(items: faceResults.map(\.item))
                     }
                 } else {
                     Text("Pick any photo of a friend. Their face fingerprint is matched against the vault index only — no photo is opened to search.")
@@ -152,6 +509,8 @@ struct VaultView: View {
                     statRow("Space saved", bytes(max(0, store.totalOriginalBytes - store.totalVaultBytes)))
                 }
                 .vaultCard(padding: 16)
+                SectionHeader(title: "About you")
+                birthdaySetting
                 SectionHeader(title: "Security")
                 VStack(spacing: 0) {
                     infoRow(icon: "faceid", title: "Face ID lock",
@@ -174,6 +533,64 @@ struct VaultView: View {
             .padding(.bottom, 32)
         }
         .scrollContentBackground(.hidden)
+    }
+
+    private var birthdaySetting: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "birthday.cake")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Theme.gold)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("My birthday")
+                        .font(Theme.ui(15))
+                        .foregroundStyle(Theme.bone)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Text(birthdayMonth == 0
+                         ? "Not set — “my birthday” search will ask"
+                         : "Used by “my birthday” search, stored on-device")
+                        .font(Theme.ui(13, weight: .regular))
+                        .foregroundStyle(Theme.boneDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            DatePicker("Birthday", selection: $birthdayDraft,
+                       displayedComponents: .date)
+                .datePickerStyle(.compact)
+                .labelsHidden()
+                .tint(Theme.gold)
+                .onChange(of: birthdayDraft) { _, newValue in
+                    if birthdayMonth != 0 { saveBirthday(newValue) }
+                }
+            if birthdayMonth == 0 {
+                Button { saveBirthday(birthdayDraft) } label: {
+                    Label("Save birthday", systemImage: "checkmark")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+            } else {
+                Button {
+                    birthdayMonth = 0
+                    birthdayDay = 0
+                } label: {
+                    Label("Clear birthday", systemImage: "xmark")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .vaultCard(padding: 16)
+        .onAppear {
+            if birthdayMonth != 0 {
+                var parts = DateComponents()
+                parts.month = birthdayMonth
+                parts.day = birthdayDay
+                parts.year = Calendar.current.component(.year, from: Date())
+                if let date = Calendar.current.date(from: parts) {
+                    birthdayDraft = date
+                }
+            }
+        }
     }
 
     // MARK: - Pieces
@@ -229,7 +646,7 @@ struct VaultView: View {
             SoftBlobShape()
                 .fill(Theme.bone.opacity(0.9))
                 .frame(width: 58, height: 58)
-            Text("Nothing here yet.\nThe wall is waiting.")
+            Text("Nothing sealed yet.\nAdd your first photographs.")
                 .font(Theme.italic(21))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.boneDim)
@@ -242,40 +659,6 @@ struct VaultView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
-    }
-
-    /// Arch masonry: two offset columns, alternating arch heights.
-    private func masonry(items: [VaultItem]) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            column(items: items.enumerated().filter { $0.offset % 2 == 0 }.map { ($0.offset, $0.element) })
-            column(items: items.enumerated().filter { $0.offset % 2 == 1 }.map { ($0.offset, $0.element) })
-                .padding(.top, 32)
-        }
-    }
-
-    private func column(items: [(Int, VaultItem)]) -> some View {
-        VStack(spacing: 24) {
-            ForEach(items, id: \.1.id) { index, item in
-                NavigationLink(value: item) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ThumbView(item: item, aspect: index % 4 < 2 ? 0.72 : 0.95)
-                        GalleryLabel(text: caption(index: index, item: item),
-                                     color: item.kind == .video ? Theme.ochre : Theme.boneDim)
-                    }
-                }
-                .buttonStyle(PressableStyle())
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    /// Museum wall label: "N° 01 — 2026", films marked only by a word.
-    private func caption(index: Int, item: VaultItem) -> String {
-        let year = Calendar.current.component(.year, from: item.createdAt)
-        let number = String(format: "%02d", index + 1)
-        return item.kind == .video
-            ? "N° \(number) — film, \(year)"
-            : "N° \(number) — \(year)"
     }
 
     private func statRow(_ title: String, _ value: String) -> some View {
@@ -324,11 +707,11 @@ struct VaultView: View {
         .background(Theme.inkDeep.opacity(0.85))
     }
 
-    // MARK: - Tab bar (Vault · People · Add · Storage · Lock)
+    // MARK: - Tab bar (Search · People · Add · Storage · Lock)
 
     private var tabBar: some View {
         HStack(spacing: 0) {
-            tabButton(.vault, "Vault", "square.grid.2x2")
+            tabButton(.search, "Search", "magnifyingglass")
             tabButton(.people, "People", "person.2")
             Button { showImporter = true } label: {
                 Image(systemName: "plus")
@@ -375,7 +758,7 @@ struct VaultView: View {
         .contentShape(Rectangle())
     }
 
-    private func runSearch(with picked: PhotosPickerItem) async {
+    private func runFaceSearch(with picked: PhotosPickerItem) async {
         guard let data = try? await picked.loadTransferable(type: Data.self),
               let image = UIImage(data: data) else { return }
         let query = FaceSearch.embeddings(in: image)
@@ -384,7 +767,7 @@ struct VaultView: View {
             return
         }
         // Index-only search: no vault chunk is decrypted here.
-        searchResults = FaceSearch.rank(items: store.items, query: query)
+        faceResults = FaceSearch.rank(items: store.items, query: query)
         tab = .people
     }
 
@@ -404,11 +787,16 @@ struct PressableStyle: ButtonStyle {
 }
 
 /// Thumbnail decrypted in memory only; plaintext is never written to disk.
+/// Clean rectangle: natural aspect (clamped), 6pt corners, hairline edge.
 struct ThumbView: View {
     @EnvironmentObject private var store: VaultStore
     let item: VaultItem
-    var aspect: CGFloat = 0.72
     @State private var image: UIImage?
+
+    private var aspect: CGFloat {
+        guard item.height > 0 else { return 1 }
+        return min(1.6, max(0.6, CGFloat(item.width) / CGFloat(item.height)))
+    }
 
     var body: some View {
         ZStack {
@@ -421,12 +809,16 @@ struct ThumbView: View {
             }
             if item.kind == .video {
                 Image(systemName: "play.circle.fill")
-                    .font(.system(size: 34))
+                    .font(.system(size: 30))
                     .foregroundStyle(Theme.bone.opacity(0.9))
+                    .shadow(radius: 4)
             }
         }
         .aspectRatio(aspect, contentMode: .fill)
-        .archFramed()
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6)
+            .stroke(Theme.surfaceStroke, lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
         .task {
             if let data = try? store.readChunk(item.thumbFile) {
                 image = UIImage(data: data)
