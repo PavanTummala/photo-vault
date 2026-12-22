@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-23 (README brief + diagrams)
+- README now opens with a short Brief, a feature/how/why table, and
+  Mermaid diagrams (architecture, blob format, flow, app screens) that
+  render on GitHub. Stale "planned iOS app" wording corrected.
+
 ## 2026-12-23 (design, text safety + palette)
 - Text can no longer overflow or overlap: DisplayTitle shrinks instead
   of spilling (minimumScaleFactor + lineLimit + fixedSize), labels and

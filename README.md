@@ -7,6 +7,94 @@ Turn a photo/video library into a single portable `.vault` blob that you can
 > library into one searchable, previewable vault — find any person, peek at
 > any region or moment, and only decode what you actually send.
 
+## Brief
+
+Photo Vault compresses selected photos/videos into one portable,
+encrypted `.vault` blob, indexes faces and thumbnails first, and lets
+you search, preview regions, and scrub videos **without decoding the
+archive**. Only the item you share is decoded, then the temp copy is
+deleted. Native iOS app + desktop core; zero network, zero third-party
+code; surreal-minimal design in Italiana/Cormorant Garamond.
+
+| Feature | How it works | Why it matters |
+|---|---|---|
+| One blob | Independently extractable chunks + manifest in a single file | Own, back up, and move your archive; one bad chunk never kills it |
+| Face search inside the blob | Face embeddings stored in the index; query matches the index only | Find every photo of a person without decoding anything |
+| Region viewing | Photos stored as 640px tiles; pinch decodes only intersecting tiles | Peek at detail reading kilobytes, not megabytes |
+| Video preview | 360p proxy + storyboard strip alongside the 1080p HEVC chunk | Scrub and watch before deciding to decode/send |
+| Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
+| Verify before delete | SHA-256 + decode check on every chunk | Originals are deleted only after the vault copy is proven good |
+| Security | AES-256-GCM chunks, Face ID lock, biometric Keychain key, no network | Nothing leaves the phone; nothing for outsiders to hijack |
+| Design | Rothko fields, Magritte orb, arch windows, Italiana/Cormorant | Minimal, artistic, surreal — a gallery, not a file manager |
+
+## Diagrams
+
+### Architecture
+
+```mermaid
+flowchart TB
+    subgraph iOS["iOS app (SwiftUI)"]
+        V["Views - lock, vault wall, people, preview"]
+        VS["VaultStore"]
+        MI["MediaImporter - PhotoKit"]
+        FS["FaceSearch - Vision"]
+        CB["CryptoBox - AES-256-GCM"]
+        KM["KeyManager - Keychain + Face ID"]
+        V --> VS
+        MI --> VS
+        FS --> VS
+        VS --> CB
+        CB --> KM
+    end
+    subgraph Desktop["Desktop core (Python)"]
+        V2["vault2.py - pack, search, region, extract, verify"]
+        DM["make_demo.py - HTML demo"]
+    end
+    BLOB["library.vault - one portable blob"]
+    VS --> BLOB
+    V2 --> BLOB
+    BLOB --> DM
+```
+
+### Blob format
+
+```mermaid
+flowchart LR
+    M["manifest - encrypted on iOS<br/>metadata, phash, face embeddings, tile map"]
+    M --> T["thumbs - browse and search previews"]
+    M --> TI["tiles - 640px HEIC or AVIF photo archive"]
+    M --> VD["media - 1080p HEVC video chunk"]
+    M --> PX["proxy - 360p video preview"]
+    M --> SB["storyboard - 1 fps scrub strip"]
+```
+
+### Flow
+
+```mermaid
+flowchart LR
+    A["Import"] --> B["Index faces + thumbs"]
+    B --> C["Compress to tiles / HEVC"]
+    C --> D["Verify hashes + decode"]
+    D --> E["Delete originals"]
+    F["Search by face"] --> G["Preview region or storyboard"]
+    G --> H["Decode on share"]
+    H --> I["Delete temp copy"]
+```
+
+### App screens
+
+```mermaid
+stateDiagram-v2
+    [*] --> Lock
+    Lock --> VaultWall: Face ID
+    VaultWall --> People: word nav
+    VaultWall --> Preview: tap arch window
+    People --> Preview: pick a match
+    Preview --> Share: decode one item
+    Share --> VaultWall: temp deleted
+    VaultWall --> Lock: lock word / background
+```
+
 ## The idea
 
 You select, say, 100 photos and 20 videos. The app:
@@ -74,12 +162,12 @@ Everything is free and open:
 | Language | Python 3 + Pillow + ffmpeg | Product core / reference implementation |
 | Demo | Generated static HTML (`make_demo.py`) | Browse/search the blob, storyboard included |
 
-### Planned iOS app
+### iOS app
 
-Swift + SwiftUI, PhotoKit import/deletion, ImageIO (HEIC/AVIF),
-VideoToolbox (HEVC hardware encode), Vision + Core ML face embeddings,
-SQLite (GRDB) index, per-chunk AES-GCM with the key in Keychain,
-share-sheet decode-on-send with temp-file cleanup.
+Swift + SwiftUI, PhotoKit import/deletion, ImageIO HEIC tiles,
+AVFoundation HEVC video, Vision face search, per-chunk AES-256-GCM
+with a biometric-gated Keychain key, decode-on-share with temp-file
+cleanup. See [docs/IOS.md](docs/IOS.md).
 
 ## Setup
 
@@ -142,6 +230,8 @@ vault, face search, region tile viewer, video proxy/storyboard preview.
 [SECURITY.md](SECURITY.md) for the threat model and guarantees, and
 [docs/IOS.md](docs/IOS.md) for exact step-by-step instructions to build
 and install it on your iPhone (free Xcode route, TestFlight, App Store).
+After cloning, run `ios/fetch-fonts.sh` once to fetch the bundled
+Italiana/Cormorant font files (checksum-verified) before building.
 
 ## Design
 
@@ -158,7 +248,8 @@ words only (`add · people · lock`). Rationale, palette, and do/don't:
 
 ## Honest limits
 
-- This is the working product core + demo, not yet the iPhone app.
+- Desktop core is measured and verified; the iOS app is complete source
+  but not yet compiled — first build is Xcode on a Mac (docs/IOS.md).
 - Balanced archive quality is not lossless. If you delete originals, the
   archive copy becomes permanent — verify first and back up the blob.
 - AVIF software encoding is slow; on iPhone use hardware HEIC/HEVC paths
