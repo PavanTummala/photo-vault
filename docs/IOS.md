@@ -2,6 +2,8 @@
 
 SwiftUI app, iOS 17+, **zero third-party dependencies** (Apple frameworks
 only). See [../SECURITY.md](../SECURITY.md) for the security design.
+Building for **macOS** instead? Same codebase via Mac Catalyst —
+one command in [MACOS.md](MACOS.md).
 
 > **Honest note:** an installable, signed iPhone build cannot be produced
 > from Linux or from this repo's CI — Apple requires code signing with

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-23 (macOS build support)
+- Same SwiftUI codebase now builds for macOS via Mac Catalyst
+  (macOS 14+): `SUPPORTS_MACCATALYST` in the Xcode project and
+  `ios/project.yml`, Touch ID label on Mac, no code forks.
+- One-command builds: `scripts/build-macos.sh` (builds
+  `build/PhotoVault.app` ad-hoc signed and opens it) and
+  `scripts/build-ios.sh` (simulator compile-check).
+- `docs/MACOS.md`: exact build/run steps, how to publish a GitHub
+  Releases download, and the CI artifact YAML to paste (workflow
+  files cannot be edited by repo automation). README gained a
+  Download/build section; docs/IOS.md cross-links macOS.
+- Honest: no prebuilt signed `.app` download yet (Apple signing),
+  and not yet compiled on a real Mac.
+
 ## 2026-12-23 (blur → draw-reveal → decide; app-size budget)
 - Decoding is now explicit and visible. Results gallery thumbnails are
   frosted/blurred ("Blurred previews · nothing decoded yet — tap a

@@ -13,7 +13,7 @@ Photo Vault compresses selected photos/videos into one portable,
 encrypted `.vault` blob, indexes faces and thumbnails first, and lets
 you search, preview regions, and scrub videos **without decoding the
 archive**. Only the item you share is decoded, then the temp copy is
-deleted. Native iOS app + desktop core; zero network, zero third-party
+deleted. Native iOS + macOS (Mac Catalyst) app + desktop core; zero network, zero third-party
 code; product-grade design (tab bar, storage hero, labeled buttons)
 faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 
@@ -173,6 +173,23 @@ Swift + SwiftUI, PhotoKit import/deletion, ImageIO HEIC tiles,
 AVFoundation HEVC video, Vision face search, per-chunk AES-256-GCM
 with a biometric-gated Keychain key, decode-on-share with temp-file
 cleanup. See [docs/IOS.md](docs/IOS.md).
+
+## Download / build the app
+
+**macOS (build it yourself, one command):**
+
+```bash
+git clone https://github.com/PavanTummala/photo-vault.git
+cd photo-vault
+sh scripts/build-macos.sh   # builds build/PhotoVault.app and opens it
+```
+
+**iOS:** `sh scripts/build-ios.sh` compile-checks for the simulator;
+installing on your iPhone is Xcode + free Personal Team, Cmd+R.
+Exact steps, GitHub Releases download-button route, and CI artifact
+route: [docs/MACOS.md](docs/MACOS.md) and [docs/IOS.md](docs/IOS.md).
+No prebuilt signed download exists yet — Apple signing requires a
+developer certificate (see the honest note in docs/MACOS.md).
 
 ## Setup
 

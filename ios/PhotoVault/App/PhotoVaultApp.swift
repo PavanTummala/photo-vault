@@ -102,11 +102,15 @@ struct LockView: View {
                 Button {
                     Task { await lock.unlock(store: store) }
                 } label: {
+                    #if targetEnvironment(macCatalyst)
+                    Label("Enter with Touch ID", systemImage: "touchid")
+                    #else
                     Label("Enter with Face ID", systemImage: "faceid")
+                    #endif
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, 32)
-                GalleryLabel(text: "AES-256-GCM · on this iPhone · no cloud")
+                GalleryLabel(text: "AES-256-GCM · on this device · no cloud")
                     .padding(.top, 16)
                     .padding(.horizontal, 24)
                 Spacer().frame(height: 34)

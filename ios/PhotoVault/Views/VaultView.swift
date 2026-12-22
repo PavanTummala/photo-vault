@@ -518,13 +518,13 @@ struct VaultView: View {
                 birthdaySetting
                 SectionHeader(title: "Security")
                 VStack(spacing: 0) {
-                    infoRow(icon: "faceid", title: "Face ID lock",
+                    infoRow(icon: "lock.fill", title: "Biometric lock",
                             detail: "Auto-locks when you leave the app")
                     Divider().overlay(Theme.surfaceStroke)
                     infoRow(icon: "lock.shield", title: "AES-256-GCM encryption",
                             detail: "Every chunk sealed; key in the Keychain")
                     Divider().overlay(Theme.surfaceStroke)
-                    infoRow(icon: "iphone", title: "On this iPhone only",
+                    infoRow(icon: "iphone", title: "On this device only",
                             detail: "No cloud, no account, no network code")
                 }
                 .vaultCard(padding: 16)

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Build Photo Vault for iOS.
+#
+# Simulator (no signing, just try it):
+#     sh scripts/build-ios.sh
+# Your iPhone: open ios/PhotoVault.xcodeproj in Xcode, pick your
+# Personal Team + iPhone, press Cmd+R (see docs/IOS.md Route A).
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+sh ios/fetch-fonts.sh
+xcodebuild \
+  -project ios/PhotoVault.xcodeproj \
+  -scheme PhotoVault \
+  -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath build/DerivedData-iOS \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+echo "Simulator build OK. To run: open ios/PhotoVault.xcodeproj in Xcode,"
+echo "choose an iPhone simulator (or your iPhone) and press Cmd+R."
