@@ -22,7 +22,7 @@ faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 | One blob | Independently extractable chunks + manifest in a single file | Own, back up, and move your archive; one bad chunk never kills it |
 | Face search inside the blob | Face embeddings stored in the index; query matches the index only | Find every photo of a person without decoding anything |
 | Semantic search | Apple Vision scene/object labels + OCR text stored in the index at import; synonym expansion ("temple" → building/structure), ranked by confidence | Ask "golden temple" or "coffee" and find photos by content — no bundled model, app stays tiny |
-| Draw-to-reveal region | Gallery + photo open blurred; drawing a zigzag decodes only tiles under the stroke, with a live KB-decoded meter | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
+| Draw-to-reveal region | Gallery + photo open blurred; drawing a zigzag decodes only tiles under the stroke, with a live KB-decoded meter; reveals persist for the search session (gallery badge shows % revealed) | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
 | Video preview | 360p proxy + storyboard strip alongside the 1080p HEVC chunk | Scrub and watch before deciding to decode/send |
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
 | Verify before delete | SHA-256 + decode check on every chunk | Originals are deleted only after the vault copy is proven good |

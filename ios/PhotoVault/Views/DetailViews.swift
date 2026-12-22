@@ -12,8 +12,36 @@ import UIKit
 // much was decoded. Then the user chooses: share the revealed region,
 // decode fully and share, or reset the blur and decode nothing more.
 
+/// Reveals kept for the current search session only: strokes + decoded
+/// tiles per photo, in memory, never on disk. Going back to the gallery
+/// and re-opening a photo restores exactly what was scratched; gallery
+/// thumbnails show the revealed part sharp with a "% revealed" badge,
+/// so choosing is easy. Cleared on a new search, Reset blur, or lock
+/// (the session object lives in VaultView, which lock removes).
+final class RevealSession: ObservableObject {
+    struct Reveal {
+        var strokes: [[CGPoint]] = []
+        var tiles: [TileRef: UIImage] = [:]
+        var bytes = 0
+    }
+    @Published private(set) var reveals: [UUID: Reveal] = [:]
+
+    func reveal(for item: VaultItem) -> Reveal? { reveals[item.id] }
+    func store(_ reveal: Reveal, for item: VaultItem) {
+        if reveal.tiles.isEmpty { reveals[item.id] = nil }
+        else { reveals[item.id] = reveal }
+    }
+    func reset(_ item: VaultItem) { reveals[item.id] = nil }
+    func clearAll() { reveals = [:] }
+    func fraction(for item: VaultItem) -> Double {
+        guard !item.tiles.isEmpty, let reveal = reveals[item.id] else { return 0 }
+        return Double(reveal.tiles.count) / Double(item.tiles.count)
+    }
+}
+
 struct PhotoDetailView: View {
     @EnvironmentObject private var store: VaultStore
+    @EnvironmentObject private var reveals: RevealSession
     let item: VaultItem
     @State private var thumb: UIImage?
     /// Strokes in normalized image coordinates (0...1), so the mask and
@@ -42,9 +70,7 @@ struct PhotoDetailView: View {
         ZStack {
             SurrealBackground(showOrb: false)
             VStack(spacing: 14) {
-                Text(hasReveal
-                     ? "Only the tiles under your finger decoded."
-                     : "Nothing decoded yet. Draw a zigzag over the blur to reveal.")
+                Text(hasReveal ? "Scratch more, or share." : "Scratch the blur to reveal.")
                     .font(Theme.italic(17)).foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -112,6 +138,12 @@ struct PhotoDetailView: View {
         .task {
             if let data = try? store.readChunk(item.thumbFile) {
                 thumb = UIImage(data: data)
+            }
+            // Restore this session's earlier scratch on this photo.
+            if strokes.isEmpty, let saved = reveals.reveal(for: item) {
+                strokes = saved.strokes
+                decodedTiles = saved.tiles
+                decodedBytes = saved.bytes
             }
         }
         .sheet(item: $shareItem) { item in
@@ -223,6 +255,7 @@ struct PhotoDetailView: View {
                     .onEnded { _ in
                         if !currentStroke.isEmpty { strokes.append(currentStroke) }
                         currentStroke = []
+                        saveReveal()
                     }
             )
         }
@@ -272,12 +305,19 @@ struct PhotoDetailView: View {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
+    private func saveReveal() {
+        reveals.store(RevealSession.Reveal(strokes: strokes,
+                                           tiles: decodedTiles,
+                                           bytes: decodedBytes), for: item)
+    }
+
     private func resetBlur() {
         strokes = []
         currentStroke = []
         decodedTiles = [:]
         decodedBytes = 0
-        statusMessage = "Blur restored. Decoded tiles dropped from memory."
+        reveals.reset(item)
+        statusMessage = "Blur restored."
     }
 
     /// Bounding box of everything drawn, in normalized coordinates.
@@ -358,7 +398,7 @@ struct VideoDetailView: View {
                 .padding(.horizontal)
             }
 
-            Text("Preview is the 360p proxy. Sharing decrypts the 1080p HEVC archive copy to a protected temp file, deleted right after.")
+            Text("360p preview · share sends 1080p")
                 .font(Theme.italic(17))
                 .foregroundStyle(Theme.textSecondary)
                 .lineSpacing(4)

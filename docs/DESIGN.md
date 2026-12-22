@@ -170,3 +170,13 @@ problem it solves.
   Apple's frameworks, which are shared system libraries, not app size.
 - Any future feature that needs a model must use an Apple framework
   model or justify itself against this budget in this document first.
+
+
+## Words
+
+Opening page carries the one-liner: "Ask → scratch the blur to
+reveal → share only what you choose." Other pages: short labels,
+numbers, buttons — no paragraphs. First launch shows a 3-card
+tutorial (Ask → Scratch → Share, Skip, once). Session reveals stay
+visible in the gallery with a "% revealed" badge until a new search,
+Reset blur, or lock; decoded pixels live in memory only.

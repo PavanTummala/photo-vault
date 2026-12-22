@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-23 (session reveals, one-liner, tutorial, less text)
+- Reveals persist for the search session: what you scratch stays
+  revealed when you go back to the gallery and re-open the photo;
+  thumbnails show the revealed part sharp with a "% revealed" badge.
+  In memory only, never on disk; cleared on new search, Reset blur,
+  or lock.
+- Opening page one-liner: "Ask → scratch the blur to reveal → share
+  only what you choose." Long explanatory text stripped from gallery,
+  preview, People, and Storage (short labels/numbers/buttons only).
+- First-launch tutorial: 3 cards (Ask → Scratch → Share), Skip,
+  shown once.
+
 ## 2026-12-23 (CI green: fonts fetched by build phase)
 - CI was failing at xcodebuild (exit 70): the workflow does not run
   `ios/fetch-fonts.sh` and the OFL font binaries are not in git, so

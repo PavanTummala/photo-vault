@@ -20,6 +20,10 @@ struct VaultView: View {
     @State private var queryText = ""
     @State private var submittedQuery: String?
     @State private var birthdayDraft = Date()
+    /// Session reveals: kept while searching, gone on new search/lock.
+    @StateObject private var reveals = RevealSession()
+    @AppStorage("seenTutorial") private var seenTutorial = false
+    @State private var showTutorial = false
     @FocusState private var searchFocused: Bool
     /// Birthday month/day only, stored locally (UserDefaults) so
     /// "my birthday" queries can filter. 0 = not set yet.
@@ -45,7 +49,15 @@ struct VaultView: View {
                     tabBar
                 }
             }
+            .environmentObject(reveals)
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear { if !seenTutorial { showTutorial = true } }
+            .sheet(isPresented: $showTutorial) {
+                TutorialView {
+                    seenTutorial = true
+                    showTutorial = false
+                }
+            }
             .photosPicker(isPresented: $showImporter, selection: $picked,
                           matching: .any(of: [.images, .videos]),
                           photoLibrary: .shared())
@@ -90,7 +102,7 @@ struct VaultView: View {
                     DisplayTitle(word: "what are you", size: 52)
                     DisplayTitle(word: "looking for?", size: 52)
                     Hairline().frame(width: 56)
-                    Text("Ask in plain words. The vault filters itself — nothing is decoded to search.")
+                    Text("Ask → scratch the blur to reveal → share only what you choose.")
                         .font(Theme.italic(19))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -129,6 +141,7 @@ struct VaultView: View {
                 Button {
                     queryText = ""
                     submittedQuery = nil
+                    reveals.clearAll()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 20))
@@ -151,6 +164,7 @@ struct VaultView: View {
     private func submit(_ query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if trimmed != submittedQuery { reveals.clearAll() }
         queryText = trimmed
         submittedQuery = trimmed
         searchFocused = false
@@ -285,7 +299,7 @@ struct VaultView: View {
                 SectionHeader(title: "Found",
                               detail: "\(results.count) of \(store.items.count)")
                 if results.isEmpty {
-                    Text("Nothing in the vault matches that yet.")
+                    Text("No matches.")
                         .font(Theme.italic(19))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -302,7 +316,7 @@ struct VaultView: View {
                 .font(Theme.ui(17))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1).minimumScaleFactor(0.8)
-            Text("Stored only on this device, so “my birthday” can find those days every year.")
+            Text("On this device only.")
                 .font(Theme.italic(17))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -337,7 +351,7 @@ struct VaultView: View {
         return VStack(alignment: .leading, spacing: 24) {
             // Honest by design: results are frosted thumbnails. No archive
             // tile is decoded until the user draws on a photo to reveal.
-            Text("Blurred previews · nothing decoded yet — tap a photo, then draw to reveal")
+            Text("Blurred · tap, then scratch")
                 .font(Theme.italic(16)).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(keys, id: \.self) { key in
@@ -470,8 +484,7 @@ struct VaultView: View {
     private var peopleTab: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
-                header(title: "people",
-                       subtitle: "Find every photo of a person — searched inside the sealed blob, nothing decoded.")
+                header(title: "people", subtitle: "Find a face.")
                 Button { showSearchPicker = true } label: {
                     Label("Choose a photo", systemImage: "person.crop.rectangle")
                 }
@@ -480,7 +493,7 @@ struct VaultView: View {
                     SectionHeader(title: "Found",
                                   detail: "\(faceResults.count) matches")
                     if faceResults.isEmpty {
-                        Text("No one by that face in the vault yet.")
+                        Text("No matches yet.")
                             .font(Theme.italic(19))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -488,7 +501,7 @@ struct VaultView: View {
                         gallery(items: faceResults.map(\.item))
                     }
                 } else {
-                    Text("Pick any photo of a friend. Their face fingerprint is matched against the vault index only — no photo is opened to search.")
+                    Text("Pick a photo of them.")
                         .font(Theme.italic(19))
                         .foregroundStyle(Theme.textSecondary)
                         .lineSpacing(4)
@@ -507,8 +520,7 @@ struct VaultView: View {
     private var storageTab: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
-                header(title: "storage",
-                       subtitle: "One blob. Sealed. On this iPhone.")
+                header(title: "storage", subtitle: "One sealed blob.")
                 storageHero
                 SectionHeader(title: "Archive")
                 VStack(spacing: 0) {
@@ -528,13 +540,13 @@ struct VaultView: View {
                 SectionHeader(title: "Security")
                 VStack(spacing: 0) {
                     infoRow(icon: "lock.fill", title: "Biometric lock",
-                            detail: "Auto-locks when you leave the app")
+                            detail: "Auto-locks")
                     Divider().overlay(Theme.surfaceStroke)
                     infoRow(icon: "lock.shield", title: "AES-256-GCM encryption",
-                            detail: "Every chunk sealed; key in the Keychain")
+                            detail: "Key in Keychain")
                     Divider().overlay(Theme.surfaceStroke)
                     infoRow(icon: "iphone", title: "On this device only",
-                            detail: "No cloud, no account, no network code")
+                            detail: "No cloud, no network")
                 }
                 .vaultCard(padding: 16)
                 Button { lock.lock() } label: {
@@ -562,8 +574,8 @@ struct VaultView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Text(birthdayMonth == 0
-                         ? "Not set — “my birthday” search will ask"
-                         : "Used by “my birthday” search, stored on-device")
+                         ? "Not set"
+                         : "For “my birthday” search")
                         .font(Theme.ui(13, weight: .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -637,7 +649,7 @@ struct VaultView: View {
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
             Text(store.items.isEmpty
-                 ? "Add photos and films to seal them into the blob."
+                 ? "Add photos to begin."
                  : "\(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) · \(bytes(saved)) back")
                 .font(Theme.ui(15, weight: .regular))
                 .foregroundStyle(Theme.textSecondary)
@@ -660,7 +672,7 @@ struct VaultView: View {
             SoftBlobShape()
                 .fill(Theme.accentSoft.opacity(0.8))
                 .frame(width: 58, height: 58)
-            Text("Nothing sealed yet.\nAdd your first photographs.")
+            Text("Nothing sealed yet.")
                 .font(Theme.italic(21))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
@@ -804,6 +816,7 @@ struct PressableStyle: ButtonStyle {
 /// Clean rectangle: natural aspect (clamped), 6pt corners, hairline edge.
 struct ThumbView: View {
     @EnvironmentObject private var store: VaultStore
+    @EnvironmentObject private var reveals: RevealSession
     let item: VaultItem
     @State private var image: UIImage?
 
@@ -826,6 +839,64 @@ struct ThumbView: View {
             } else {
                 Theme.dusk.opacity(0.35)
             }
+            // What you already scratched this session stays sharp here,
+            // so picking from the gallery is easy. Rest stays blurred.
+            if let reveal = reveals.reveal(for: item), !reveal.tiles.isEmpty {
+                GeometryReader { geo in
+                    let size = geo.size
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(reveal.tiles.keys), id: \.self) { tile in
+                            if let tileImage = reveal.tiles[tile] {
+                                Image(uiImage: tileImage).resizable()
+                                    .frame(width: tileImage.size.width / CGFloat(item.width) * size.width,
+                                           height: tileImage.size.height / CGFloat(item.height) * size.height)
+                                    .offset(x: CGFloat(tile.col * item.tileSize) / CGFloat(item.width) * size.width,
+                                            y: CGFloat(tile.row * item.tileSize) / CGFloat(item.height) * size.height)
+                            }
+                        }
+                    }
+                    .frame(width: size.width, height: size.height, alignment: .topLeading)
+                    .mask {
+                        Canvas { context, canvasSize in
+                            let brush = canvasSize.width * 0.22
+                            for stroke in reveal.strokes where stroke.count > 1 {
+                                var path = Path()
+                                path.move(to: CGPoint(x: stroke[0].x * canvasSize.width,
+                                                      y: stroke[0].y * canvasSize.height))
+                                for point in stroke.dropFirst() {
+                                    path.addLine(to: CGPoint(x: point.x * canvasSize.width,
+                                                             y: point.y * canvasSize.height))
+                                }
+                                context.stroke(path, with: .color(.white),
+                                               style: StrokeStyle(lineWidth: brush,
+                                                                  lineCap: .round,
+                                                                  lineJoin: .round))
+                            }
+                            for stroke in reveal.strokes where stroke.count == 1 {
+                                let c = CGPoint(x: stroke[0].x * canvasSize.width,
+                                                y: stroke[0].y * canvasSize.height)
+                                context.fill(Path(ellipseIn: CGRect(
+                                    x: c.x - brush / 2, y: c.y - brush / 2,
+                                    width: brush, height: brush)), with: .color(.white))
+                            }
+                        }
+                    }
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Text("\(Int(reveals.fraction(for: item) * 100))% revealed")
+                                .font(Theme.ui(11))
+                                .foregroundStyle(Theme.textPrimary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 22)
+                                .background(Theme.butter, in: Capsule())
+                            Spacer()
+                        }
+                    }
+                    .padding(6)
+                }
+            }
             if item.kind == .video {
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 30))
@@ -842,6 +913,63 @@ struct ThumbView: View {
             if let data = try? store.readChunk(item.thumbFile) {
                 image = UIImage(data: data)
             }
+        }
+    }
+}
+
+/// First-launch navigation tutorial: three cards, few words, once.
+/// Ask -> Scratch -> Share. Skip anytime.
+struct TutorialView: View {
+    var onDone: () -> Void
+    @State private var page = 0
+
+    private let cards: [(icon: String, word: String, line: String)] = [
+        ("text.magnifyingglass", "Ask", "Type what you want.\n“photos of me”, “my birthday”…"),
+        ("scribble", "Scratch", "Results stay blurred.\nScratch a photo to reveal it."),
+        ("square.and.arrow.up", "Share", "Share only what you revealed.\nThe rest stays sealed."),
+    ]
+
+    var body: some View {
+        ZStack {
+            SurrealBackground(showOrb: true)
+            VStack(spacing: 20) {
+                HStack {
+                    Spacer()
+                    Button("Skip") { onDone() }
+                        .font(Theme.ui(15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minWidth: 64, minHeight: 48)
+                }
+                TabView(selection: $page) {
+                    ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
+                        VStack(spacing: 18) {
+                            Image(systemName: card.icon)
+                                .font(.system(size: 44, weight: .light))
+                                .foregroundStyle(Theme.accent)
+                            DisplayTitle(word: card.word.lowercased(), size: 56)
+                            Text(card.line)
+                                .font(Theme.italic(19))
+                                .foregroundStyle(Theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 32)
+                        .tag(index)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+                Button {
+                    if page < cards.count - 1 { page += 1 } else { onDone() }
+                } label: {
+                    Label(page < cards.count - 1 ? "Next" : "Begin",
+                          systemImage: "arrow.right")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+            }
+            .padding(.horizontal, 20)
         }
     }
 }
