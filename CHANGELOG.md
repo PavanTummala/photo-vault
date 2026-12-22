@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-23 (layout: tab bar pinned to bottom)
+- Tab bar pinned to the very bottom edge (full-bleed background,
+  home-indicator inset as padding, no dead strip below the bar);
+  content fills the height, scroll bottom padding tightened.
+
 ## 2026-12-23 (session reveals, one-liner, tutorial, less text)
 - Reveals persist for the search session: what you scratch stays
   revealed when you go back to the gallery and re-open the photo;

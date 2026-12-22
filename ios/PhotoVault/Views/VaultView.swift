@@ -34,21 +34,27 @@ struct VaultView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                SurrealBackground(showOrb: tab == .search)
-                VStack(spacing: 0) {
-                    Group {
-                        switch tab {
-                        case .search: searchTab
-                        case .people: peopleTab
-                        case .storage: storageTab
+            // Full-bleed: background and tab bar reach the very bottom
+            // edge (no dead strip under the bar); content respects the
+            // top safe area, the bar pads by the home-indicator inset.
+            GeometryReader { geo in
+                ZStack {
+                    SurrealBackground(showOrb: tab == .search)
+                    VStack(spacing: 0) {
+                        Group {
+                            switch tab {
+                            case .search: searchTab
+                            case .people: peopleTab
+                            case .storage: storageTab
+                            }
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if importer.isImporting { importBanner }
+                        tabBar(bottomInset: geo.safeAreaInsets.bottom)
                     }
-                    .frame(maxHeight: .infinity)
-                    if importer.isImporting { importBanner }
-                    tabBar
                 }
             }
+            .ignoresSafeArea(.container, edges: .bottom)
             .environmentObject(reveals)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { if !seenTutorial { showTutorial = true } }
@@ -119,7 +125,7 @@ struct VaultView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            .padding(.bottom, 32)
+            .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
     }
@@ -510,7 +516,7 @@ struct VaultView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            .padding(.bottom, 32)
+            .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
     }
@@ -556,7 +562,7 @@ struct VaultView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
-            .padding(.bottom, 32)
+            .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
     }
@@ -735,7 +741,7 @@ struct VaultView: View {
 
     // MARK: - Tab bar (Search · People · Add · Storage · Lock)
 
-    private var tabBar: some View {
+    private func tabBar(bottomInset: CGFloat) -> some View {
         HStack(spacing: 0) {
             tabButton(.search, "Search", "magnifyingglass")
             tabButton(.people, "People", "person.2")
@@ -757,8 +763,8 @@ struct VaultView: View {
             .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 8)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
+        .padding(.top, 8)
+        .padding(.bottom, max(6, bottomInset - 4))
         .background(.ultraThinMaterial)
         .overlay(alignment: .top) { Hairline().opacity(0.6) }
     }
