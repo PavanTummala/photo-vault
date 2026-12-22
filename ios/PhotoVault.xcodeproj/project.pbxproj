@@ -1,0 +1,177 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		BB558F7ECD4855BE88974A51 /* PhotoVaultApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AF381D017718C30DE388734 /* PhotoVaultApp.swift */; };
+		4BDC23E7A23E4DA0E82F9D15 /* MediaImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58D55799A06B28E737B1297F /* MediaImporter.swift */; };
+		96BEBC22644CDE7518AF5D4B /* FaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D425C00764477478A8D0A2E1 /* FaceSearch.swift */; };
+		18095AC2B5E67620A7E0D77C /* CryptoBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22AC1310AB3440A258765C4 /* CryptoBox.swift */; };
+		B687BE64DAB69C2D5161BFA9 /* KeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34896B44BE39FEFDB65663B7 /* KeyManager.swift */; };
+		5B32F63A755614240430466D /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DDF92F023DB79E819CC89AA /* VaultStore.swift */; };
+		8821F4470F581B5091F802CB /* DetailViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AE011456EC1F389CA36DA84 /* DetailViews.swift */; };
+		56C8E34B0C2D15D863D0E573 /* VaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C189D049F0F4BFE75361F916 /* VaultView.swift */; };
+		7C52592CFB298BEFDC580235 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 86DB401A1FF26505D9025321 /* Assets.xcassets */; };
+		7929B96C29300C0B498862EB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D721540D23CA53B4AA267A25 /* PrivacyInfo.xcprivacy */; };
+		5AF381D017718C30DE388734 /* PhotoVaultApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoVaultApp.swift; sourceTree = "<group>"; };
+		86DB401A1FF26505D9025321 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		58D55799A06B28E737B1297F /* MediaImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaImporter.swift; sourceTree = "<group>"; };
+		3AACD762DC22D4FFC888F92C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		D729D41104479C683712CB8C /* PhotoVault.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PhotoVault.entitlements; sourceTree = "<group>"; };
+		D721540D23CA53B4AA267A25 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D425C00764477478A8D0A2E1 /* FaceSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceSearch.swift; sourceTree = "<group>"; };
+		A22AC1310AB3440A258765C4 /* CryptoBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoBox.swift; sourceTree = "<group>"; };
+		34896B44BE39FEFDB65663B7 /* KeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyManager.swift; sourceTree = "<group>"; };
+		9DDF92F023DB79E819CC89AA /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultStore.swift; sourceTree = "<group>"; };
+		4AE011456EC1F389CA36DA84 /* DetailViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailViews.swift; sourceTree = "<group>"; };
+		C189D049F0F4BFE75361F916 /* VaultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultView.swift; sourceTree = "<group>"; };
+		F5BF48AA40CAD7891EB709FC /* PhotoVault.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhotoVault.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB5D8E872B7D45C0EFD70B64 /* PhotoVault */ = {
+			isa = PBXGroup;
+			children = (
+				D1D0524B025E57AFFF263442 /* App */,
+				86DB401A1FF26505D9025321 /* Assets.xcassets */,
+				685DE0F98B950F11F5A1CEE1 /* Import */,
+				3AACD762DC22D4FFC888F92C /* Info.plist */,
+				D729D41104479C683712CB8C /* PhotoVault.entitlements */,
+				D721540D23CA53B4AA267A25 /* PrivacyInfo.xcprivacy */,
+				BB196CCC064B5273CE2797CA /* Search */,
+				B6510251B6482D8135DC821F /* Security */,
+				28A008544C936628384F2DAC /* Storage */,
+				38DF21AEF4612506D6BE5CBE /* Views */,
+			);
+			path = PhotoVault;
+			sourceTree = "<group>";
+		};
+		D1D0524B025E57AFFF263442 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5AF381D017718C30DE388734 /* PhotoVaultApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		685DE0F98B950F11F5A1CEE1 /* Import */ = {
+			isa = PBXGroup;
+			children = (
+				58D55799A06B28E737B1297F /* MediaImporter.swift */,
+			);
+			path = Import;
+			sourceTree = "<group>";
+		};
+		BB196CCC064B5273CE2797CA /* Search */ = {
+			isa = PBXGroup;
+			children = (
+				D425C00764477478A8D0A2E1 /* FaceSearch.swift */,
+			);
+			path = Search;
+			sourceTree = "<group>";
+		};
+		B6510251B6482D8135DC821F /* Security */ = {
+			isa = PBXGroup;
+			children = (
+				A22AC1310AB3440A258765C4 /* CryptoBox.swift */,
+				34896B44BE39FEFDB65663B7 /* KeyManager.swift */,
+			);
+			path = Security;
+			sourceTree = "<group>";
+		};
+		28A008544C936628384F2DAC /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				9DDF92F023DB79E819CC89AA /* VaultStore.swift */,
+			);
+			path = Storage;
+			sourceTree = "<group>";
+		};
+		38DF21AEF4612506D6BE5CBE /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				4AE011456EC1F389CA36DA84 /* DetailViews.swift */,
+				C189D049F0F4BFE75361F916 /* VaultView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		547D009064F7C3F13BEF3460 /* Products */ = {isa = PBXGroup; children = (F5BF48AA40CAD7891EB709FC /* PhotoVault.app */,); name = Products; sourceTree = "<group>"; };
+		B9340614599AB78F485950C7 = {isa = PBXGroup; children = (BB5D8E872B7D45C0EFD70B64 /* PhotoVault */, 547D009064F7C3F13BEF3460 /* Products */,); sourceTree = "<group>"; };
+		42AEFBAE01D2DFD981F7DA7D /* PhotoVault */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0E11E779C11FE7EC37C19F16;
+			buildPhases = (F2AB5FB218DA8B84623F4557, 55B558C7EF820E6E00E5993B,);
+			buildRules = ();
+			dependencies = ();
+			name = PhotoVault;
+			productName = PhotoVault;
+			productReference = F5BF48AA40CAD7891EB709FC /* PhotoVault.app */;
+			productType = "com.apple.product-type.application";
+		};
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {42AEFBAE01D2DFD981F7DA7D = {CreatedOnToolsVersion = 15.0; }; }; }; buildConfigurationList = A2501B56D7B8BB2DD22282D8; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = B9340614599AB78F485950C7; productRefGroup = 547D009064F7C3F13BEF3460; projectDirPath = ""; projectRoot = ""; targets = (42AEFBAE01D2DFD981F7DA7D /* PhotoVault */,); };
+		F2AB5FB218DA8B84623F4557 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BB558F7ECD4855BE88974A51, 4BDC23E7A23E4DA0E82F9D15, 96BEBC22644CDE7518AF5D4B, 18095AC2B5E67620A7E0D77C, B687BE64DAB69C2D5161BFA9, 5B32F63A755614240430466D, 8821F4470F581B5091F802CB, 56C8E34B0C2D15D863D0E573,); runOnlyForDeploymentPostprocessing = 0; };
+		55B558C7EF820E6E00E5993B /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (7C52592CFB298BEFDC580235, 7929B96C29300C0B498862EB,); runOnlyForDeploymentPostprocessing = 0; };
+		2D53B50AE2273FABAAF8B8FA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.9;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+			};
+			name = Debug;
+		};
+		D4B2141B77146EF47E948847 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SWIFT_VERSION = 5.9;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		FA7C752E798F561D7D156D98 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PhotoVault/PhotoVault.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PhotoVault/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pavantummala.photovault;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		22F75101C717335ACF4089A0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PhotoVault/PhotoVault.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PhotoVault/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.pavantummala.photovault;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A2501B56D7B8BB2DD22282D8 = {isa = XCConfigurationList; buildConfigurations = (2D53B50AE2273FABAAF8B8FA, D4B2141B77146EF47E948847,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		0E11E779C11FE7EC37C19F16 = {isa = XCConfigurationList; buildConfigurations = (FA7C752E798F561D7D156D98, 22F75101C717335ACF4089A0,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

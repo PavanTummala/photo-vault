@@ -134,6 +134,15 @@ library.vault                  (stored ZIP, chunks independently readable)
 └── storyboard/<id>.jpg        1 fps sprite strip for scrubbing
 ```
 
+## iOS app
+
+Native SwiftUI app in [`ios/`](ios/) — Face ID lock, AES-256-GCM encrypted
+vault, face search, region tile viewer, video proxy/storyboard preview.
+**Zero third-party dependencies, no network code, no analytics** — see
+[SECURITY.md](SECURITY.md) for the threat model and guarantees, and
+[docs/IOS.md](docs/IOS.md) for exact step-by-step instructions to build
+and install it on your iPhone (free Xcode route, TestFlight, App Store).
+
 ## Honest limits
 
 - This is the working product core + demo, not yet the iPhone app.
@@ -147,7 +156,7 @@ library.vault                  (stored ZIP, chunks independently readable)
 ## Roadmap
 
 - [ ] Test on a real iPhone library (HEIC/4K) for personal numbers
-- [ ] Swift/SwiftUI iOS app: PhotoKit, tile viewer, storyboard scrubber
+- [x] Swift/SwiftUI iOS app: PhotoKit, tile viewer, storyboard scrubber (see docs/IOS.md)
 - [ ] Semantic search (MobileCLIP) alongside face search
 - [ ] Per-chunk encryption + vault export/backup to Files/iCloud Drive
 - [ ] JPEG XL progressive/region decoding evaluation

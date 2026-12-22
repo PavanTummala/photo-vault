@@ -1,0 +1,185 @@
+import Foundation
+
+struct TileRef: Codable, Hashable {
+    var row: Int
+    var col: Int
+    var file: String      // encrypted chunk filename inside the vault
+    var sha256: String    // hash of the *ciphertext* chunk
+}
+
+struct VaultItem: Codable, Identifiable, Hashable {
+    enum Kind: String, Codable { case photo, video }
+    var id: UUID
+    var kind: Kind
+    var name: String
+    var createdAt: Date
+    var width: Int
+    var height: Int
+    var originalBytes: Int
+    var vaultBytes: Int
+    var thumbFile: String
+    /// Photos: HEIC tiles are the archive. Videos: single HEVC chunk in `mediaFile`.
+    var tiles: [TileRef] = []
+    var tileSize: Int = 640
+    var mediaFile: String?
+    var mediaSHA256: String?
+    var proxyFile: String?
+    var storyboardFiles: [String] = []
+    var duration: Double?
+    /// Vision feature-print embeddings (one per detected face), for search.
+    var faceEmbeddings: [[Float]] = []
+    /// PHAsset local identifier, kept only to offer verified delete-originals.
+    var assetIdentifier: String?
+}
+
+struct VaultManifest: Codable {
+    var version: Int = 1
+    var items: [VaultItem] = []
+}
+
+/// Encrypted on-disk vault in Application Support.
+///
+/// - Every file (manifest included) is AES-GCM ciphertext written with
+///   `NSFileProtectionComplete`: unreadable while the device is locked,
+///   even to someone with filesystem access.
+/// - The vault directory is excluded from iCloud/device backup by default,
+///   so encrypted photos don't silently leave the device via backup.
+///   (Trade-off documented in SECURITY.md: deleting the app deletes the
+///   vault; export a backup yourself if you want one.)
+/// - No network code exists anywhere in this app.
+@MainActor
+final class VaultStore: ObservableObject {
+    @Published private(set) var items: [VaultItem] = []
+    @Published var lastError: String?
+
+    let rootURL: URL
+    private var manifestURL: URL { rootURL.appendingPathComponent("manifest.enc") }
+
+    init() {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        rootURL = support.appendingPathComponent("Vault", isDirectory: true)
+        try? FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        protect(rootURL)
+        excludeFromBackup(rootURL)
+    }
+
+    // MARK: - Manifest (encrypted)
+
+    func load() {
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else {
+            items = []
+            return
+        }
+        do {
+            let cipher = try Data(contentsOf: manifestURL)
+            let plain = try CryptoBox.open(cipher)
+            let manifest = try JSONDecoder().decode(VaultManifest.self, from: plain)
+            // Strict version check: refuse unknown future formats rather
+            // than guessing at untrusted/corrupt data.
+            guard manifest.version == 1 else {
+                throw VaultError.integrityFailure("manifest version \(manifest.version)")
+            }
+            items = manifest.items.sorted { $0.createdAt > $1.createdAt }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func save() {
+        do {
+            let manifest = VaultManifest(items: items)
+            let plain = try JSONEncoder().encode(manifest)
+            try writeProtected(try CryptoBox.seal(plain), to: manifestURL)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func add(_ item: VaultItem) {
+        items.insert(item, at: 0)
+        save()
+    }
+
+    func remove(_ item: VaultItem) {
+        for file in allFiles(of: item) {
+            if let url = try? chunkURL(file) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        items.removeAll { $0.id == item.id }
+        save()
+    }
+
+    private func allFiles(of item: VaultItem) -> [String] {
+        var files = [item.thumbFile] + item.tiles.map(\.file) + item.storyboardFiles
+        if let media = item.mediaFile { files.append(media) }
+        if let proxy = item.proxyFile { files.append(proxy) }
+        return files
+    }
+
+    // MARK: - Encrypted chunks
+
+    /// Encrypt and store a chunk; returns (filename, ciphertext SHA-256).
+    @discardableResult
+    func storeChunk(_ plaintext: Data, ext: String = "enc") throws -> (file: String, sha256: String) {
+        let cipher = try CryptoBox.seal(plaintext)
+        let name = "\(UUID().uuidString).\(ext)"
+        try writeProtected(cipher, to: rootURL.appendingPathComponent(name))
+        return (name, CryptoBox.sha256Hex(cipher))
+    }
+
+    /// Chunk names come from the manifest; never let one escape the vault
+    /// directory (path-traversal hardening).
+    private func chunkURL(_ file: String) throws -> URL {
+        let name = (file as NSString).lastPathComponent
+        guard name == file, !name.isEmpty, !name.contains("..") else {
+            throw VaultError.integrityFailure(file)
+        }
+        return rootURL.appendingPathComponent(name)
+    }
+
+    func readChunk(_ file: String, expectedSHA256: String? = nil) throws -> Data {
+        let cipher = try Data(contentsOf: chunkURL(file))
+        if let expected = expectedSHA256, CryptoBox.sha256Hex(cipher) != expected {
+            throw VaultError.integrityFailure(file)
+        }
+        return try CryptoBox.open(cipher)
+    }
+
+    /// Verify every chunk of an item decrypts and matches its hash.
+    /// Must pass before the app offers to delete the original from Photos.
+    func verify(_ item: VaultItem) -> Bool {
+        do {
+            _ = try readChunk(item.thumbFile)
+            for tile in item.tiles { _ = try readChunk(tile.file, expectedSHA256: tile.sha256) }
+            if let media = item.mediaFile { _ = try readChunk(media, expectedSHA256: item.mediaSHA256) }
+            if let proxy = item.proxyFile { _ = try readChunk(proxy) }
+            for frame in item.storyboardFiles { _ = try readChunk(frame) }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    var totalVaultBytes: Int { items.reduce(0) { $0 + $1.vaultBytes } }
+    var totalOriginalBytes: Int { items.reduce(0) { $0 + $1.originalBytes } }
+
+    // MARK: - File protection helpers
+
+    func writeProtected(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        protect(url)
+    }
+
+    private func protect(_ url: URL) {
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+    }
+
+    private func excludeFromBackup(_ url: URL) {
+        var url = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
+}
