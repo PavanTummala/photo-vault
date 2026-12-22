@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-23 (blur → draw-reveal → decide; app-size budget)
+- Decoding is now explicit and visible. Results gallery thumbnails are
+  frosted/blurred ("Blurred previews · nothing decoded yet — tap a
+  photo, then draw to reveal"), and a photograph opens fully blurred
+  (thumbnail only). Drawing a zigzag with a finger decrypts/decodes
+  ONLY the 640px tiles intersecting the brush stroke, revealing sharp
+  pixels through a brush mask over the blur, with a live meter
+  ("% revealed · KB decoded of total") and a gold brush trail.
+  Pinch-zoom region viewing removed — zooming is not choosing.
+- Decide step: "Share revealed region" (stitches only the decoded
+  tiles, cropped to the drawn bounds, temp JPEG deleted after share),
+  "Decode fully & share", or "Reset blur" (decoded tiles dropped).
+- App-size budget documented (< 15 MB target): existing Apple
+  frameworks/models only (Vision/Speech/AVFoundation/CryptoKit), no
+  bundled ML models, no third-party code; fonts (~1.9 MB) are the only
+  bundled assets. See docs/DESIGN.md and SECURITY.md.
+
 ## 2026-12-23 (design, search-first)
 - Home is no longer a gallery: "what are you looking for?" with a large
   search field, example queries ("show all images on my birthday",

@@ -327,6 +327,11 @@ struct VaultView: View {
             ($0.year ?? 0, $0.month ?? 0) > ($1.year ?? 0, $1.month ?? 0)
         }
         return VStack(alignment: .leading, spacing: 24) {
+            // Honest by design: results are frosted thumbnails. No archive
+            // tile is decoded until the user draws on a photo to reveal.
+            Text("Blurred previews · nothing decoded yet — tap a photo, then draw to reveal")
+                .font(Theme.italic(16)).foregroundStyle(Theme.boneDim)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(keys, id: \.self) { key in
                 let group = groups[key] ?? []
                 VStack(alignment: .leading, spacing: 10) {
@@ -786,7 +791,7 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-/// Thumbnail decrypted in memory only; plaintext is never written to disk.
+/// Blurred thumbnail decrypted in memory only; plaintext never on disk.
 /// Clean rectangle: natural aspect (clamped), 6pt corners, hairline edge.
 struct ThumbView: View {
     @EnvironmentObject private var store: VaultStore
@@ -801,9 +806,14 @@ struct ThumbView: View {
     var body: some View {
         ZStack {
             if let image {
+                // Frosted: the thumbnail upscaled + blurred. Recognizable
+                // as a memory, useless as a photograph — decoding is a
+                // deliberate act inside the photo, not a browsing effect.
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
+                    .blur(radius: 14)
+                    .scaleEffect(1.18)   // hide blur edge fade
             } else {
                 Theme.dusk.opacity(0.35)
             }

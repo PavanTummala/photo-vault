@@ -21,7 +21,7 @@ faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 |---|---|---|
 | One blob | Independently extractable chunks + manifest in a single file | Own, back up, and move your archive; one bad chunk never kills it |
 | Face search inside the blob | Face embeddings stored in the index; query matches the index only | Find every photo of a person without decoding anything |
-| Region viewing | Photos stored as 640px tiles; pinch decodes only intersecting tiles | Peek at detail reading kilobytes, not megabytes |
+| Draw-to-reveal region | Gallery + photo open blurred; drawing a zigzag decodes only tiles under the stroke, with a live KB-decoded meter | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
 | Video preview | 360p proxy + storyboard strip alongside the 1080p HEVC chunk | Scrub and watch before deciding to decode/send |
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
 | Verify before delete | SHA-256 + decode check on every chunk | Originals are deleted only after the vault copy is proven good |
@@ -90,9 +90,10 @@ stateDiagram-v2
     Lock --> Search: Face ID
     Search --> Results: type a query, filter chips
     Search --> People: tab bar
-    Results --> Preview: tap a photo
-    People --> Preview: pick a match
-    Preview --> Share: decode one item
+    Results --> Preview: tap a photo (blurred)
+    People --> Preview: pick a match (blurred)
+    Preview --> Preview: draw zigzag, tiles under stroke decode
+    Preview --> Share: share revealed region or decode fully
     Share --> Results: temp deleted
     Search --> Lock: lock tab / background
 ```
@@ -108,8 +109,10 @@ You select, say, 100 photos and 20 videos. The app:
    extractable chunks, so one corrupt chunk never kills the archive.
 4. **Verifies** hashes and decoding before you delete the originals.
 5. Days later — a friend's birthday — you give it his photo, it searches
-   the **index only** and shows matching thumbnails. You preview a region
-   or scrub a video, hit share, and only then is that item decoded. The
+   the **index only** and shows matching thumbnails — blurred. You open
+   one, draw a zigzag to reveal only the tiles under your finger (watch
+   the KB-decoded meter), then decide: share that region, decode fully,
+   or reset the blur. The
    temporary copy is deleted after sending; the blob never inflates.
 
 ## Differentiators

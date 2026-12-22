@@ -61,16 +61,26 @@ lack the binary font files can fetch them, checksum-verified, with
    hairline strokes ("Verify", "Delete original", "Lock vault").
 5. **Section headers with counts** ("Found · 23 of 128", "Archive",
    "Security") and stat/info rows in cards.
-6. **Results are clean rectangles**: three-column grid, 3pt gaps, 6pt
-   corners, natural aspect, grouped under month headers, play badge on
-   films. No arches, no museum captions. Press feedback: gentle 0.97
-   scale + fade.
-7. **One surreal motif per screen.** Lock: the orb. Search: the orb,
+6. **Results are clean, blurred rectangles**: three-column grid, 3pt
+   gaps, 6pt corners, natural aspect, grouped under month headers, play
+   badge on films — and every thumbnail is **frosted/blurred**, captioned
+   "Blurred previews · nothing decoded yet". No arches, no museum
+   captions. Press feedback: gentle 0.97 scale + fade.
+7. **Decoding is explicit: blur → draw-reveal → decide.** A photograph
+   opens fully blurred (thumbnail only; no archive tile touched). The
+   user draws a zigzag with a finger; only tiles intersecting the brush
+   stroke decrypt/decode, revealed sharp through a brush mask over the
+   blur, with a live meter ("% revealed · KB decoded of total"). Then
+   they decide: **Share revealed region** (only those tiles, cropped to
+   the drawn bounds), **Decode fully & share**, or **Reset blur**
+   (decoded tiles dropped from memory). No pinch-zoom region: zooming
+   is not choosing; drawing is.
+8. **One surreal motif per screen.** Lock: the orb. Search: the orb,
    small, top-right. Empty: the Dalí melting form. Detail: the work.
-8. **Motion is a breath.** The orb drifts ±9pt over 7 seconds,
+9. **Motion is a breath.** The orb drifts ±9pt over 7 seconds,
    autoreversing — still under Reduce Motion. Button presses ease in
    0.15s. Nothing bounces.
-9. **8pt spacing grid**, 20pt screen margins, 16–24pt gaps, 20pt card
+10. **8pt spacing grid**, 20pt screen margins, 16–24pt gaps, 20pt card
    radius, one card style (`vaultCard`), one primary/secondary button
    style each. No shadows, no badges, no emoji.
 
@@ -110,8 +120,10 @@ Dark only, gallery-like. No pure black, no pure white, no saturated UI blue.
   in the same rectangular grid.
 - **Storage:** hero card, Archive stats card, About you (birthday),
   Security card, Lock.
-- **Photograph / Film:** navigation title, the work on the field,
-  Share/Verify/Delete-original labeled buttons; storyboard strip.
+- **Photograph:** opens fully blurred; draw a zigzag to reveal sharp
+  pixels tile by tile (live decoded-bytes meter); Share revealed
+  region / Decode fully & share / Reset blur; Verify/Delete-original
+  below. **Film:** 360p proxy + storyboard strip, Share/Verify.
 
 ## Text safety (non-negotiable)
 
@@ -138,3 +150,19 @@ iPhone width (375pt) or the largest Dynamic Type size:
 - **Don't** introduce new colors or typefaces; extend this document first.
 - **Don't** trade legibility for mood: bone on ink stays high-contrast,
   every target ≥44pt, Reduce Motion is respected.
+
+## App-size budget — very small, on purpose
+
+Target: **< 15 MB** installed. The app must never become the storage
+problem it solves.
+
+- **Existing Apple frameworks only:** SwiftUI, Vision (faces/OCR/labels),
+  Speech, AVFoundation, CryptoKit, PhotoKit. No bundled ML models —
+  Apple's on-device models are already on the phone and cost 0 MB.
+- **Only bundled assets are the two OFL font families** (~1.9 MB total:
+  Italiana 32 KB, Cormorant Garamond ~1.9 MB) and the app icon.
+- No third-party code, no SDKs, no analytics, no network stack of our
+  own. Swift source is a few thousand lines; the binary is mostly
+  Apple's frameworks, which are shared system libraries, not app size.
+- Any future feature that needs a model must use an Apple framework
+  model or justify itself against this budget in this document first.

@@ -5,6 +5,19 @@ the app itself — can get at your photos, and the app cannot harm your
 device**. This document states exactly what is and isn't guaranteed, and
 how you can verify it yourself.
 
+## App size & supply chain
+
+- **Very small by design (< 15 MB target):** existing Apple frameworks
+  only (Vision/Speech/AVFoundation/CryptoKit), **no bundled ML models**,
+  no third-party code or SDKs. The only bundled assets are the OFL
+  fonts (~1.9 MB, checksum-pinned fetch script) and the icon. A smaller
+  app is a smaller attack surface: nothing to phone home, nothing to
+  hijack, no dependency to compromise.
+- **Decoding is explicit:** gallery thumbnails render blurred and a
+  photo opens blurred; archive tiles decrypt/decode only where the
+  user draws to reveal, or on an explicit full-decode share. Browsing
+  never silently materializes plaintext photographs.
+
 ## No-malware / no-phone-home guarantees
 
 - **Zero third-party code dependencies.** No Swift Package Manager

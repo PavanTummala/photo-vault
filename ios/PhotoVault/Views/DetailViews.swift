@@ -3,77 +3,117 @@ import Photos
 import SwiftUI
 import UIKit
 
-// MARK: - Photo: region viewer (decodes only visible tiles)
+// MARK: - Photo: blurred preview, draw to reveal (explicit decoding)
+//
+// Decoding is a decision the user makes with a finger, never a side
+// effect of browsing: the photo opens fully blurred (thumbnail only),
+// drawing a zigzag decrypts/decodes ONLY the tiles under the stroke and
+// reveals sharp pixels through a brush mask, and a live meter shows how
+// much was decoded. Then the user chooses: share the revealed region,
+// decode fully and share, or reset the blur and decode nothing more.
 
 struct PhotoDetailView: View {
     @EnvironmentObject private var store: VaultStore
-    @Environment(\.dismiss) private var dismiss
     let item: VaultItem
-    @State private var scale: CGFloat = 1
+    @State private var thumb: UIImage?
+    /// Strokes in normalized image coordinates (0...1), so the mask and
+    /// tile math survive any display size.
+    @State private var strokes: [[CGPoint]] = []
+    @State private var currentStroke: [CGPoint] = []
+    /// Tiles actually decrypted+decoded so far, and their plaintext bytes.
+    @State private var decodedTiles: [TileRef: UIImage] = [:]
+    @State private var decodedBytes = 0
     @State private var shareURL: URL?
     @State private var showDeleteOriginal = false
     @State private var statusMessage: String?
 
+    private let brush: CGFloat = 72   // reveal brush diameter, points
+
+    private var allStrokes: [[CGPoint]] {
+        currentStroke.isEmpty ? strokes : strokes + [currentStroke]
+    }
+    private var revealedFraction: Double {
+        guard !item.tiles.isEmpty else { return 0 }
+        return Double(decodedTiles.count) / Double(item.tiles.count)
+    }
+    private var hasReveal: Bool { !decodedTiles.isEmpty }
+
     var body: some View {
         ZStack {
             SurrealBackground(showOrb: false)
-            VStack {
-            // Tiles load lazily as they scroll into view (onAppear), so
-            // zooming into a region decrypts only the intersecting tiles.
-            ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .frame(width: CGFloat(item.width) * scale,
-                               height: CGFloat(item.height) * scale)
-                    ForEach(item.tiles, id: \.self) { tile in
-                        TileView(tile: tile, tileSize: item.tileSize, scale: scale)
-                            .offset(x: CGFloat(tile.col * item.tileSize) * scale,
-                                    y: CGFloat(tile.row * item.tileSize) * scale)
-                    }
-                }
-            }
-            .gesture(MagnifyGesture().onChanged { value in
-                scale = min(4, max(0.1, value.magnification * 0.35))
-            })
-            .onAppear {
-                // Fit width initially.
-                scale = min(1, UIScreen.main.bounds.width / max(1, CGFloat(item.width)))
-            }
+            VStack(spacing: 14) {
+                Text(hasReveal
+                     ? "Only the tiles under your finger decoded."
+                     : "Nothing decoded yet. Draw a zigzag over the blur to reveal.")
+                    .font(Theme.italic(17)).foregroundStyle(Theme.boneDim)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 28)
 
-            if let statusMessage {
-                Text(statusMessage).font(Theme.italic(16)).foregroundStyle(Theme.boneDim).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28)
-            }
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    Button { share() } label: {
-                        Label("Share", systemImage: "square.and.arrow.up")
+                revealCanvas
+                    .padding(.horizontal, 20)
+
+                meter
+
+                if let statusMessage {
+                    Text(statusMessage).font(Theme.italic(16))
+                        .foregroundStyle(Theme.boneDim)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 28)
+                }
+
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        Button { shareRegion() } label: {
+                            Label("Share revealed region", systemImage: "scribble")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(!hasReveal)
+                        .opacity(hasReveal ? 1 : 0.45)
+                        Button { resetBlur() } label: {
+                            Label("Reset blur", systemImage: "eye.slash")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(!hasReveal)
+                        .opacity(hasReveal ? 1 : 0.45)
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                    Button {
-                        statusMessage = store.verify(item)
-                            ? "Verified: all tiles decrypt and hashes match."
-                            : "Verification failed — do not delete the original."
-                    } label: {
-                        Label("Verify", systemImage: "checkmark.shield")
+                    Button { shareFull() } label: {
+                        Label("Decode fully & share", systemImage: "lock.open")
                     }
                     .buttonStyle(SecondaryButtonStyle())
-                }
-                if item.assetIdentifier != nil {
-                    Button(role: .destructive) {
-                        showDeleteOriginal = true
-                    } label: {
-                        Label("Delete original", systemImage: "trash")
+                    HStack(spacing: 12) {
+                        Button {
+                            statusMessage = store.verify(item)
+                                ? "Verified: all tiles decrypt and hashes match."
+                                : "Verification failed — do not delete the original."
+                        } label: {
+                            Label("Verify", systemImage: "checkmark.shield")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        if item.assetIdentifier != nil {
+                            Button(role: .destructive) {
+                                showDeleteOriginal = true
+                            } label: {
+                                Label("Delete original", systemImage: "trash")
+                            }
+                            .buttonStyle(SecondaryButtonStyle(destructive: true))
+                        }
                     }
-                    .buttonStyle(SecondaryButtonStyle(destructive: true))
                 }
+                .padding(.horizontal, 20)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            }
+            .padding(.top, 12)
         }
         .navigationTitle("Photograph")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Theme.ink, for: .navigationBar)
+        .task {
+            if let data = try? store.readChunk(item.thumbFile) {
+                thumb = UIImage(data: data)
+            }
+        }
         .sheet(item: $shareURL) { url in
             ShareSheet(url: url) {
                 SecureTemp.delete(url)
@@ -91,7 +131,178 @@ struct PhotoDetailView: View {
         }
     }
 
-    private func share() {
+    // MARK: Canvas: blurred base, sharp tiles masked by the brush strokes
+
+    private var revealCanvas: some View {
+        // Color.clear pins the aspect ratio; GeometryReader overlays it so
+        // the canvas gets exact points without over-expanding in the VStack.
+        Color.clear
+            .aspectRatio(CGFloat(item.width) / max(1, CGFloat(item.height)),
+                         contentMode: .fit)
+            .overlay {
+        GeometryReader { geo in
+            let size = geo.size
+            ZStack {
+                // Blurred base: the small thumbnail, frosted. No archive
+                // tile has been touched to show this.
+                if let thumb {
+                    Image(uiImage: thumb).resizable().scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                        .blur(radius: 26)
+                        .scaleEffect(1.12)   // hide blur edge fade
+                } else {
+                    Theme.dusk.opacity(0.5)
+                }
+                // Sharp layer: only decoded tiles, visible only where the
+                // brush has passed (stroke mask).
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(decodedTiles.keys), id: \.self) { tile in
+                        if let image = decodedTiles[tile] {
+                            Image(uiImage: image).resizable()
+                                .frame(width: image.size.width / CGFloat(item.width) * size.width,
+                                       height: image.size.height / CGFloat(item.height) * size.height)
+                                .offset(x: CGFloat(tile.col * item.tileSize) / CGFloat(item.width) * size.width,
+                                        y: CGFloat(tile.row * item.tileSize) / CGFloat(item.height) * size.height)
+                        }
+                    }
+                }
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .mask {
+                    Canvas { context, canvasSize in
+                        for stroke in allStrokes where stroke.count > 1 {
+                            var path = Path()
+                            path.move(to: point(stroke[0], in: canvasSize))
+                            for p in stroke.dropFirst() {
+                                path.addLine(to: point(p, in: canvasSize))
+                            }
+                            context.stroke(path, with: .color(.white),
+                                           style: StrokeStyle(lineWidth: brush,
+                                                              lineCap: .round,
+                                                              lineJoin: .round))
+                        }
+                        // A tap (single point) still reveals a brush dot.
+                        for stroke in allStrokes where stroke.count == 1 {
+                            let c = point(stroke[0], in: canvasSize)
+                            context.fill(Path(ellipseIn: CGRect(
+                                x: c.x - brush / 2, y: c.y - brush / 2,
+                                width: brush, height: brush)), with: .color(.white))
+                        }
+                    }
+                }
+                // Gold brush trail so the gesture itself is visible.
+                Canvas { context, canvasSize in
+                    for stroke in allStrokes where stroke.count > 1 {
+                        var path = Path()
+                        path.move(to: point(stroke[0], in: canvasSize))
+                        for p in stroke.dropFirst() {
+                            path.addLine(to: point(p, in: canvasSize))
+                        }
+                        context.stroke(path, with: .color(Theme.gold.opacity(0.35)),
+                                       style: StrokeStyle(lineWidth: 2,
+                                                          lineCap: .round,
+                                                          lineJoin: .round))
+                    }
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .stroke(Theme.surfaceStroke, lineWidth: 0.5))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let p = CGPoint(
+                            x: min(1, max(0, value.location.x / size.width)),
+                            y: min(1, max(0, value.location.y / size.height)))
+                        if currentStroke.last.map({ hypot($0.x - p.x, $0.y - p.y) > 0.004 }) ?? true {
+                            currentStroke.append(p)
+                        }
+                        decodeTiles(under: p, canvas: size)
+                    }
+                    .onEnded { _ in
+                        if !currentStroke.isEmpty { strokes.append(currentStroke) }
+                        currentStroke = []
+                    }
+            )
+        }
+            }
+    }
+
+    private func point(_ p: CGPoint, in size: CGSize) -> CGPoint {
+        CGPoint(x: p.x * size.width, y: p.y * size.height)
+    }
+
+    /// Decrypt+decode only tiles intersecting the brush circle at `p`.
+    private func decodeTiles(under p: CGPoint, canvas: CGSize) {
+        let rx = (brush / 2) / canvas.width    // brush radius, normalized
+        let ry = (brush / 2) / canvas.height
+        for tile in item.tiles where decodedTiles[tile] == nil {
+            let x0 = CGFloat(tile.col * item.tileSize) / CGFloat(item.width)
+            let x1 = CGFloat(min(item.width, (tile.col + 1) * item.tileSize)) / CGFloat(item.width)
+            let y0 = CGFloat(tile.row * item.tileSize) / CGFloat(item.height)
+            let y1 = CGFloat(min(item.height, (tile.row + 1) * item.tileSize)) / CGFloat(item.height)
+            guard p.x + rx >= x0, p.x - rx <= x1,
+                  p.y + ry >= y0, p.y - ry <= y1 else { continue }
+            guard let data = try? store.readChunk(tile.file, expectedSHA256: tile.sha256),
+                  let image = UIImage(data: data) else { continue }
+            decodedTiles[tile] = image
+            decodedBytes += data.count
+        }
+    }
+
+    private var meter: some View {
+        VStack(spacing: 6) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.bone.opacity(0.15))
+                    Capsule().fill(Theme.gold)
+                        .frame(width: geo.size.width * revealedFraction)
+                }
+            }
+            .frame(height: 4)
+            Text("\(Int(revealedFraction * 100))% revealed · \(kb(decodedBytes)) decoded of \(kb(item.vaultBytes))")
+                .font(Theme.ui(13)).foregroundStyle(Theme.boneDim)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 28)
+    }
+
+    private func kb(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private func resetBlur() {
+        strokes = []
+        currentStroke = []
+        decodedTiles = [:]
+        decodedBytes = 0
+        statusMessage = "Blur restored. Decoded tiles dropped from memory."
+    }
+
+    /// Bounding box of everything drawn, in normalized coordinates.
+    private var revealedBounds: CGRect? {
+        let pts = allStrokes.flatMap { $0 }
+        guard let first = pts.first else { return nil }
+        var rect = CGRect(x: first.x, y: first.y, width: 0, height: 0)
+        for p in pts { rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0)) }
+        // Grow by half a brush so the shared crop matches what was seen
+        // (approximate: brush is in points, image scale varies).
+        return rect.insetBy(dx: -0.06, dy: -0.06)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    private func shareRegion() {
+        guard let bounds = revealedBounds else { return }
+        do {
+            shareURL = try ShareExporter.exportRegion(
+                item, store: store, tiles: Set(decodedTiles.keys), bounds: bounds)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func shareFull() {
         do {
             shareURL = try ShareExporter.exportPhoto(item, store: store)
         } catch {
@@ -107,31 +318,6 @@ struct PhotoDetailView: View {
         let ok = await OriginalDeleter.delete(assetIdentifier: item.assetIdentifier)
         statusMessage = ok ? "Original moved to Recently Deleted."
                            : "Could not delete original (permission or already deleted)."
-    }
-}
-
-struct TileView: View {
-    @EnvironmentObject private var store: VaultStore
-    let tile: TileRef
-    let tileSize: Int
-    let scale: CGFloat
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable()
-            } else {
-                Theme.dusk.opacity(0.5)
-            }
-        }
-        .frame(width: (image?.size.width ?? CGFloat(tileSize)) * scale,
-               height: (image?.size.height ?? CGFloat(tileSize)) * scale)
-        .task {
-            guard image == nil,
-                  let data = try? store.readChunk(tile.file, expectedSHA256: tile.sha256) else { return }
-            image = UIImage(data: data)
-        }
     }
 }
 
@@ -277,6 +463,31 @@ enum ShareExporter {
             throw VaultError.importFailed("share encode")
         }
         return try SecureTemp.write(jpeg, name: "photo.jpg")
+    }
+
+    /// Share only the revealed region: stitch ONLY the already-decoded
+    /// tiles, cropped to the drawn bounding box (normalized coords).
+    /// No other tile is decrypted. Temp JPEG deleted after sharing.
+    static func exportRegion(_ item: VaultItem, store: VaultStore,
+                             tiles: Set<TileRef>, bounds: CGRect) throws -> URL {
+        let crop = CGRect(x: bounds.minX * CGFloat(item.width),
+                          y: bounds.minY * CGFloat(item.height),
+                          width: max(1, bounds.width * CGFloat(item.width)),
+                          height: max(1, bounds.height * CGFloat(item.height)))
+        let renderer = UIGraphicsImageRenderer(size: crop.size)
+        let image = renderer.image { _ in
+            for tile in tiles {
+                guard let data = try? store.readChunk(tile.file, expectedSHA256: tile.sha256),
+                      let tileImage = UIImage(data: data) else { continue }
+                tileImage.draw(at: CGPoint(
+                    x: CGFloat(tile.col * item.tileSize) - crop.minX,
+                    y: CGFloat(tile.row * item.tileSize) - crop.minY))
+            }
+        }
+        guard let jpeg = image.jpegData(compressionQuality: 0.92) else {
+            throw VaultError.importFailed("region share encode")
+        }
+        return try SecureTemp.write(jpeg, name: "region.jpg")
     }
 }
 
