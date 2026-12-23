@@ -7,7 +7,7 @@ import UIKit
 /// gallery. You say what you want ("show all images on my birthday"),
 /// the app parses it on-device into filter chips, and only then does a
 /// clean rectangular results grid appear. No arches anywhere.
-/// Tabs: Search · People · Add · Storage · Lock.
+/// Tabs: Search · Add · Storage · Lock. People live in the right rail.
 struct VaultView: View {
     @EnvironmentObject private var store: VaultStore
     @EnvironmentObject private var lock: LockManager
@@ -15,7 +15,6 @@ struct VaultView: View {
     @State private var tab: Tab = .search
     @State private var picked: [PhotosPickerItem] = []
     @State private var searchPicked: PhotosPickerItem?
-    @State private var faceResults: [(item: VaultItem, score: Float)]?
     @State private var showImporter = false
     @State private var showSearchPicker = false
     @State private var showCamera = false
@@ -23,8 +22,7 @@ struct VaultView: View {
     @State private var facePurpose: FacePurpose = .person
     /// Person filter combined with the text query (upload or camera).
     @State private var personQuery: [[Float]]?
-    @State private var peopleText = ""
-    enum FacePurpose { case person, people, me, newPerson, replacePerson(UUID) }
+    enum FacePurpose { case person, me, newPerson, replacePerson(UUID) }
     /// Saved people selected in the right bar (intersection search).
     @State private var selectedPeople: Set<UUID> = []
     @State private var selectedMe = false
@@ -52,7 +50,7 @@ struct VaultView: View {
     @AppStorage("birthdayMonth") private var birthdayMonth = 0
     @AppStorage("birthdayDay") private var birthdayDay = 0
 
-    enum Tab { case search, people, storage }
+    enum Tab { case search, storage }
 
     var body: some View {
         NavigationStack {
@@ -67,7 +65,6 @@ struct VaultView: View {
                             Group {
                                 switch tab {
                                 case .search: searchTab
-                                case .people: peopleTab
                                 case .storage: storageTab
                                 }
                             }
@@ -200,14 +197,11 @@ struct VaultView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 searchField
-                personFilterRow
                 if let submittedQuery {
                     resultsSection(for: submittedQuery)
                 } else {
                     examplesSection
-                    facetsSection
                 }
-                storageLine
                 if store.items.isEmpty { emptyState }
             }
             .padding(.horizontal, 20)
@@ -222,6 +216,21 @@ struct VaultView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Theme.accent)
+            if personQuery != nil {
+                HStack(spacing: 2) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 16)).foregroundStyle(Theme.accent)
+                    Button { personQuery = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityLabel("Clear person filter")
+                }
+                .padding(.leading, 6)
+                .background(Theme.butter, in: Capsule())
+            }
             TextField("", text: $queryText,
                       prompt: Text("show all images on my birthday")
                           .foregroundColor(Theme.textSecondary))
@@ -230,6 +239,26 @@ struct VaultView: View {
                 .submitLabel(.search)
                 .focused($searchFocused)
                 .onSubmit { submit(queryText) }
+            Menu {
+                Button { facePurpose = .person; showSearchPicker = true } label: {
+                    Label("Upload photo", systemImage: "person.crop.rectangle")
+                }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button { facePurpose = .person; showCamera = true } label: {
+                        Label("Take photo", systemImage: "camera")
+                    }
+                }
+                Button { showAddPerson = true } label: {
+                    Label("Add person", systemImage: "person.badge.plus")
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.paper)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.accent, in: Circle())
+            }
+            .accessibilityLabel("Add a face to search")
             if submittedQuery != nil || !queryText.isEmpty {
                 Button {
                     queryText = ""
@@ -295,67 +324,6 @@ struct VaultView: View {
                 Divider().overlay(Theme.surfaceStroke)
             }
         }
-    }
-
-    private var facetsSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionHeader(title: "Filter by")
-            facetRow("People", "photos with people in them") { submit("photos with people") }
-            facetRow("Time", "this year, a month, your birthday") { submit("everything from this year") }
-            facetRow("Type", "photos, videos, screenshots") { submit("videos") }
-            facetRow("Meaning", "temple, coffee, beach — searched by content") {
-                queryText = "golden temple"
-                searchFocused = true
-            }
-        }
-    }
-
-    private func facetRow(_ title: String, _ detail: String,
-                          action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Text(title)
-                    .font(Theme.ui(16))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(width: 72, alignment: .leading)
-                Text(detail)
-                    .font(Theme.ui(14, weight: .regular))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
-    }
-
-    /// Small storage line on home; the full hero lives in Storage.
-    private var storageLine: some View {
-        Button { tab = .storage } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.accent)
-                Text(store.items.isEmpty
-                     ? "One blob · sealed · on this device"
-                     : "\(bytes(store.totalOriginalBytes)) → \(bytes(store.totalVaultBytes)) · one blob, sealed")
-                    .font(Theme.ui(13, weight: .regular))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle())
     }
 
     // MARK: - Results (only after a filter)
@@ -608,49 +576,6 @@ struct VaultView: View {
         return parsed
     }
 
-    // MARK: - People tab
-
-    private var peopleTab: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                header(title: "people", subtitle: "Find a face.")
-                facePhotoButtons(purpose: .people)
-                TextField("", text: $peopleText,
-                          prompt: Text("Add words — birthday, temple…")
-                              .foregroundColor(Theme.textSecondary))
-                    .font(Theme.ui(16, weight: .regular))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 52)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .stroke(Theme.surfaceStroke, lineWidth: 0.5))
-                if let faceResults {
-                    SectionHeader(title: "Found",
-                                  detail: "\(faceResults.count) matches")
-                    if faceResults.isEmpty {
-                        Text("No matches yet.")
-                            .font(Theme.italic(19))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        gallery(items: peopleFiltered)
-                    }
-                } else {
-                    Text("Pick a photo of them.")
-                        .font(Theme.italic(19))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineSpacing(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 16)
-        }
-        .scrollContentBackground(.hidden)
-    }
-
     // MARK: - Storage tab
 
     private var storageTab: some View {
@@ -870,12 +795,11 @@ struct VaultView: View {
         .background(Theme.paperDeep.opacity(0.85))
     }
 
-    // MARK: - Tab bar (Search · People · Add · Storage · Lock)
+    // MARK: - Tab bar (Search · Add · Storage · Lock)
 
     private func tabBar(bottomInset: CGFloat) -> some View {
         HStack(spacing: 0) {
             tabButton(.search, "Search", "magnifyingglass")
-            tabButton(.people, "People", "person.2")
             Button { showImporter = true } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 20, weight: .semibold))
@@ -913,7 +837,7 @@ struct VaultView: View {
             Image(systemName: icon)
                 .font(.system(size: 21, weight: selected ? .semibold : .regular))
             Text(title)
-                .font(Theme.ui(11, weight: selected ? .semibold : .regular))
+                .font(Theme.ui(10, weight: selected ? .semibold : .regular))
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
@@ -946,18 +870,7 @@ struct VaultView: View {
         case .person:
             personQuery = query
             if submittedQuery == nil { submit(queryText.isEmpty ? "photos" : queryText) }
-        case .people:
-            // Index-only search: no vault chunk is decrypted here.
-            faceResults = FaceSearch.rank(items: store.items, query: query)
-            tab = .people
         }
-    }
-
-    private var peopleFiltered: [VaultItem] {
-        let items = (faceResults ?? []).map(\.item)
-        let text = peopleText.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return items }
-        return items.filter(parse(text).matches)
     }
 
     /// Upload / take-photo buttons; camera hidden where unavailable
@@ -981,35 +894,6 @@ struct VaultView: View {
                     Label("Take photo", systemImage: "camera")
                 }
                 .buttonStyle(SecondaryButtonStyle())
-            }
-        }
-    }
-
-    private var personFilterRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if personQuery != nil {
-                HStack(spacing: 8) {
-                    Text("Person · from photo")
-                        .font(Theme.ui(13))
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 32)
-                        .background(Theme.butter, in: Capsule())
-                    Button { personQuery = nil } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityLabel("Clear person filter")
-                    Spacer(minLength: 0)
-                }
-            } else {
-                Text("Or find a person:")
-                    .font(Theme.italic(16))
-                    .foregroundStyle(Theme.textSecondary)
-                facePhotoButtons(purpose: .person)
             }
         }
     }
@@ -1120,13 +1004,13 @@ struct VaultView: View {
                         Image(systemName: "plus")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(Theme.accent)
-                            .frame(width: 52, height: 52)
+                            .frame(width: 44, height: 44)
                             .background(Theme.surface, in: Circle())
                             .overlay(Circle().stroke(Theme.surfaceStroke, lineWidth: 0.5))
                         Text("Add").font(Theme.ui(11))
                             .foregroundStyle(Theme.textSecondary).lineLimit(1)
                     }
-                    .frame(width: 64)
+                    .frame(width: 54)
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityLabel("Add a person")
@@ -1134,7 +1018,7 @@ struct VaultView: View {
             .padding(.vertical, 16)
             .padding(.horizontal, 6)
         }
-        .frame(width: 76)
+        .frame(width: 64)
         .background(Theme.paperDeep.opacity(0.35))
         .overlay(alignment: .leading) { Rectangle().fill(Theme.surfaceStroke).frame(width: 0.5) }
     }
@@ -1150,11 +1034,11 @@ struct VaultView: View {
                         } else {
                             Image(systemName: "person.crop.circle.fill")
                                 .font(.system(size: 40)).foregroundStyle(Theme.accent)
-                                .frame(width: 52, height: 52)
+                                .frame(width: 44, height: 44)
                                 .background(Theme.surface, in: Circle())
                         }
                     }
-                    .frame(width: 52, height: 52)
+                    .frame(width: 44, height: 44)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(selected ? Theme.accent : Theme.surfaceStroke,
                                              lineWidth: selected ? 3 : 0.5))
@@ -1164,10 +1048,10 @@ struct VaultView: View {
                             .background(Circle().fill(Theme.paper))
                     }
                 }
-                Text(name).font(Theme.ui(11, weight: selected ? .semibold : .regular))
+                Text(name).font(Theme.ui(10, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: 64)
+                    .frame(width: 54)
             }
         }
         .buttonStyle(PressableStyle())
