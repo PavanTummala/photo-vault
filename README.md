@@ -330,7 +330,7 @@ both platforms share one embedding space.
 ## Web app (GitHub Pages + free backend)
 
 Live (after enabling Pages): https://pavantummala.github.io/photo-vault/
-Static `web/index.html`: per-visitor IndexedDB vault, add/compress,
+Static `docs/index.html` (mirrored in `web/`): per-visitor IndexedDB vault, add/compress,
 blurred scratch-to-reveal with exact %, clustering-first people,
 Add person names the whole matching cluster. Face embeddings come
 from the free Render service (`render.yaml`, `server/Dockerfile`,
@@ -347,6 +347,6 @@ flowchart LR
   P --> C["clustering in browser"]
 ```
 
-Enable: repo Settings → Pages → Deploy from branch → main → /web.
+Enable: repo Settings → Pages → Deploy from branch → main → /docs.
 Backend: render.com → New → Blueprint → this repo (render.yaml),
 then paste the service URL into the web app Storage → Face API URL.
