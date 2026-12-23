@@ -171,7 +171,7 @@ Everything is free and open:
 ### iOS app
 
 Swift + SwiftUI, PhotoKit import/deletion, ImageIO HEIC tiles,
-AVFoundation HEVC video, Vision face search, per-chunk AES-256-GCM
+AVFoundation HEVC video, Vision face search (upload or camera photo of a person, combined with text filters; "photos of me"/"my birthday" enroll your own face on-device first), per-chunk AES-256-GCM
 with a biometric-gated Keychain key, decode-on-share with temp-file
 cleanup. See [docs/IOS.md](docs/IOS.md).
 

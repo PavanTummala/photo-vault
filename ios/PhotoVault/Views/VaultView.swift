@@ -17,6 +17,13 @@ struct VaultView: View {
     @State private var faceResults: [(item: VaultItem, score: Float)]?
     @State private var showImporter = false
     @State private var showSearchPicker = false
+    @State private var showCamera = false
+    /// What the next picked/captured face photo is for.
+    @State private var facePurpose: FacePurpose = .person
+    /// Person filter combined with the text query (upload or camera).
+    @State private var personQuery: [[Float]]?
+    @State private var peopleText = ""
+    enum FacePurpose { case person, people, me }
     @State private var queryText = ""
     @State private var submittedQuery: String?
     @State private var birthdayDraft = Date()
@@ -69,6 +76,12 @@ struct VaultView: View {
                           photoLibrary: .shared())
             .photosPicker(isPresented: $showSearchPicker, selection: $searchPicked,
                           matching: .images, photoLibrary: .shared())
+            .sheet(isPresented: $showCamera) {
+                CameraPicker { image in
+                    showCamera = false
+                    if let image { handleFacePhoto(image) }
+                }
+            }
             .onChange(of: picked) { _, newValue in
                 guard !newValue.isEmpty else { return }
                 let selection = newValue
@@ -78,7 +91,12 @@ struct VaultView: View {
             .onChange(of: searchPicked) { _, newValue in
                 guard let newValue else { return }
                 searchPicked = nil
-                Task { await runFaceSearch(with: newValue) }
+                Task {
+                    if let data = try? await newValue.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        handleFacePhoto(image)
+                    }
+                }
             }
             .alert("Vault", isPresented: Binding(
                 get: { store.lastError != nil },
@@ -114,6 +132,7 @@ struct VaultView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 searchField
+                personFilterRow
                 if let submittedQuery {
                     resultsSection(for: submittedQuery)
                 } else {
@@ -279,6 +298,7 @@ struct VaultView: View {
         // Semantic queries rank by Vision-label confidence; plain
         // filter queries keep newest-first order.
         let results = store.items.filter(parsed.matches)
+            .filter { item in personQuery.map { FaceSearch.matches(item: item, query: $0) } ?? true }
             .map { (item: $0, score: parsed.score($0)) }
             .sorted { $0.score != $1.score ? $0.score > $1.score
                                            : $0.item.createdAt > $1.item.createdAt }
@@ -299,7 +319,9 @@ struct VaultView: View {
                     }
                 }
             }
-            if parsed.needsBirthday {
+            if parsed.needsSelf {
+                mePrompt(needsBirthday: parsed.needsBirthday)
+            } else if parsed.needsBirthday {
                 birthdayPrompt
             } else {
                 SectionHeader(title: "Found",
@@ -390,6 +412,7 @@ struct VaultView: View {
     private struct ParsedQuery {
         var chips: [String] = []
         var needsBirthday = false
+        var needsSelf = false
         var matches: (VaultItem) -> Bool = { _ in true }
         var score: (VaultItem) -> Float = { _ in 0 }
     }
@@ -410,6 +433,7 @@ struct VaultView: View {
             return !hit.isEmpty
         }
 
+        let wantsMe = wordSet.contains("me") || wordSet.contains("myself")
         if consume(["birthday", "bday"]) {
             if birthdayMonth == 0 {
                 parsed.needsBirthday = true
@@ -434,7 +458,18 @@ struct VaultView: View {
             predicates.append { $0.kind == .photo }
             parsed.chips.append("Photos")
         }
-        if consume(["me", "myself", "people", "person", "face", "faces", "friend", "friends"]) {
+        // "me" / "my birthday" mean a specific person: the enrolled
+        // self embedding, never just "has a face". Not enrolled yet?
+        // Prompt inline to upload/take a photo first.
+        if wantsMe || parsed.chips.contains(where: { $0.hasPrefix("Birthday") || $0 == "My birthday" }) {
+            _ = consume(["me", "myself"])
+            if let me = store.selfEmbedding {
+                predicates.append { FaceSearch.matches(item: $0, query: [me]) }
+                parsed.chips.append("Me")
+            } else {
+                parsed.needsSelf = true
+            }
+        } else if consume(["people", "person", "face", "faces", "friend", "friends"]) {
             predicates.append { !$0.faceEmbeddings.isEmpty }
             parsed.chips.append("With people")
         }
@@ -491,10 +526,17 @@ struct VaultView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
                 header(title: "people", subtitle: "Find a face.")
-                Button { showSearchPicker = true } label: {
-                    Label("Choose a photo", systemImage: "person.crop.rectangle")
-                }
-                .buttonStyle(PrimaryButtonStyle())
+                facePhotoButtons(purpose: .people)
+                TextField("", text: $peopleText,
+                          prompt: Text("Add words — birthday, temple…")
+                              .foregroundColor(Theme.textSecondary))
+                    .font(Theme.ui(16, weight: .regular))
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 52)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16)
+                        .stroke(Theme.surfaceStroke, lineWidth: 0.5))
                 if let faceResults {
                     SectionHeader(title: "Found",
                                   detail: "\(faceResults.count) matches")
@@ -504,7 +546,7 @@ struct VaultView: View {
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        gallery(items: faceResults.map(\.item))
+                        gallery(items: peopleFiltered)
                     }
                 } else {
                     Text("Pick a photo of them.")
@@ -542,6 +584,7 @@ struct VaultView: View {
                 }
                 .vaultCard(padding: 16)
                 SectionHeader(title: "About you")
+                selfSetting
                 birthdaySetting
                 SectionHeader(title: "Security")
                 VStack(spacing: 0) {
@@ -790,17 +833,148 @@ struct VaultView: View {
         .contentShape(Rectangle())
     }
 
-    private func runFaceSearch(with picked: PhotosPickerItem) async {
-        guard let data = try? await picked.loadTransferable(type: Data.self),
-              let image = UIImage(data: data) else { return }
+    /// One path for uploaded and camera face photos. Embeddings are
+    /// computed on-device; the photo itself is never stored.
+    private func handleFacePhoto(_ image: UIImage) {
         let query = FaceSearch.embeddings(in: image)
-        if query.isEmpty {
+        guard let first = query.first else {
             store.lastError = "No face found in that photo."
             return
         }
-        // Index-only search: no vault chunk is decrypted here.
-        faceResults = FaceSearch.rank(items: store.items, query: query)
-        tab = .people
+        switch facePurpose {
+        case .me:
+            store.setSelfEmbedding(first)
+        case .person:
+            personQuery = query
+            if submittedQuery == nil { submit(queryText.isEmpty ? "photos" : queryText) }
+        case .people:
+            // Index-only search: no vault chunk is decrypted here.
+            faceResults = FaceSearch.rank(items: store.items, query: query)
+            tab = .people
+        }
+    }
+
+    private var peopleFiltered: [VaultItem] {
+        let items = (faceResults ?? []).map(\.item)
+        let text = peopleText.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return items }
+        return items.filter(parse(text).matches)
+    }
+
+    /// Upload / take-photo buttons; camera hidden where unavailable
+    /// (e.g. Mac Catalyst without a camera).
+    private func facePhotoButtons(purpose: FacePurpose) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                facePurpose = purpose
+                showSearchPicker = true
+            } label: {
+                Label("Upload photo", systemImage: "person.crop.rectangle")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button {
+                    facePurpose = purpose
+                    showCamera = true
+                } label: {
+                    Label("Take photo", systemImage: "camera")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+    }
+
+    private var personFilterRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if personQuery != nil {
+                HStack(spacing: 8) {
+                    Text("Person · from photo")
+                        .font(Theme.ui(13))
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 32)
+                        .background(Theme.butter, in: Capsule())
+                    Button { personQuery = nil } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityLabel("Clear person filter")
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Text("Or find a person:")
+                    .font(Theme.italic(16))
+                    .foregroundStyle(Theme.textSecondary)
+                facePhotoButtons(purpose: .person)
+            }
+        }
+    }
+
+    /// Inline "who is me?" enrollment, shown right after a me/birthday
+    /// question when no self face is enrolled yet.
+    private func mePrompt(needsBirthday: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Who is “me”?")
+                .font(Theme.ui(17))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text("Upload or take your photo. On this device only.")
+                .font(Theme.italic(17))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            facePhotoButtons(purpose: .me)
+            if needsBirthday {
+                Text("When is your birthday?")
+                    .font(Theme.ui(17))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                DatePicker("Birthday", selection: $birthdayDraft,
+                           displayedComponents: .date)
+                    .datePickerStyle(.compact)
+                    .labelsHidden()
+                    .tint(Theme.accent)
+                Button { saveBirthday(birthdayDraft) } label: {
+                    Label("Save birthday", systemImage: "birthday.cake")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .vaultCard()
+    }
+
+    private var selfSetting: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("My photo")
+                        .font(Theme.ui(15))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Text(store.selfEmbedding == nil
+                         ? "Not set — “photos of me” will ask"
+                         : "For “photos of me” search")
+                        .font(Theme.ui(13, weight: .regular))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            facePhotoButtons(purpose: .me)
+            if store.selfEmbedding != nil {
+                Button { store.setSelfEmbedding(nil) } label: {
+                    Label("Remove my photo", systemImage: "xmark")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .vaultCard(padding: 16)
     }
 
     private func bytes(_ count: Int) -> String {
@@ -976,6 +1150,41 @@ struct TutorialView: View {
                 .padding(.bottom, 24)
             }
             .padding(.horizontal, 20)
+        }
+    }
+}
+
+
+/// Realtime camera capture for person/me search. The captured photo is
+/// turned into a face embedding on-device and never stored.
+struct CameraPicker: UIViewControllerRepresentable {
+    var onDone: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraDevice = .front
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController,
+                                context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate,
+                             UINavigationControllerDelegate {
+        let onDone: (UIImage?) -> Void
+        init(onDone: @escaping (UIImage?) -> Void) { self.onDone = onDone }
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            onDone(info[.originalImage] as? UIImage)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onDone(nil)
         }
     }
 }

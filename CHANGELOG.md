@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-23 (person search + "me" enrollment)
+- Person search: upload a photo or take one realtime (camera) ->
+  Vision face embedding -> index search, combined with text filters
+  (person + "birthday"/"temple" both apply). People tab: same
+  upload/camera + optional words. Camera hidden where unavailable.
+- "Me" enrollment: "photos of me" / "my birthday" with no self face
+  enrolled prompts inline "Who is 'me'?" (upload/take + birthday if
+  missing). Self embedding stored only in the encrypted manifest;
+  change/remove in Storage -> About you. Me/birthday now match the
+  enrolled face, not just "has a face".
+
 ## 2026-12-23 (exact scratch reveal %)
 - Reveal % is now the exact scratched area: strokes rasterized on a
   256-wide grid, covered cells counted (like the prototype mask),

@@ -50,6 +50,9 @@ struct VaultItem: Codable, Identifiable, Hashable {
 struct VaultManifest: Codable {
     var version: Int = 1
     var items: [VaultItem] = []
+    /// Enrolled "me" face embedding (optional: older manifests decode).
+    /// Lives only inside this encrypted manifest, on this device.
+    var selfEmbedding: [Float]?
 }
 
 /// Encrypted on-disk vault in Application Support.
@@ -65,6 +68,8 @@ struct VaultManifest: Codable {
 @MainActor
 final class VaultStore: ObservableObject {
     @Published private(set) var items: [VaultItem] = []
+    /// "Me" embedding for photos-of-me / my-birthday search.
+    @Published private(set) var selfEmbedding: [Float]?
     @Published var lastError: String?
 
     let rootURL: URL
@@ -95,6 +100,7 @@ final class VaultStore: ObservableObject {
                 throw VaultError.integrityFailure("manifest version \(manifest.version)")
             }
             items = manifest.items.sorted { $0.createdAt > $1.createdAt }
+            selfEmbedding = manifest.selfEmbedding
         } catch {
             lastError = error.localizedDescription
         }
@@ -102,12 +108,17 @@ final class VaultStore: ObservableObject {
 
     func save() {
         do {
-            let manifest = VaultManifest(items: items)
+            let manifest = VaultManifest(items: items, selfEmbedding: selfEmbedding)
             let plain = try JSONEncoder().encode(manifest)
             try writeProtected(try CryptoBox.seal(plain), to: manifestURL)
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    func setSelfEmbedding(_ embedding: [Float]?) {
+        selfEmbedding = embedding
+        save()
     }
 
     func add(_ item: VaultItem) {

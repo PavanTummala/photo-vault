@@ -51,6 +51,23 @@ enum FaceSearch {
         return floats.map { $0 / norm }
     }
 
+    /// Best cosine score of any face in the item vs the query faces.
+    static func bestScore(item: VaultItem, query: [[Float]]) -> Float {
+        var best: Float = 0
+        for embedding in item.faceEmbeddings {
+            for q in query where embedding.count == q.count {
+                let dot = zip(embedding, q).reduce(Float(0)) { $0 + $1.0 * $1.1 }
+                best = max(best, dot)
+            }
+        }
+        return best
+    }
+
+    static func matches(item: VaultItem, query: [[Float]],
+                        threshold: Float = 0.55) -> Bool {
+        bestScore(item: item, query: query) >= threshold
+    }
+
     /// Rank vault items by best face match against the query embeddings.
     static func rank(items: [VaultItem], query: [[Float]], threshold: Float = 0.55)
         -> [(item: VaultItem, score: Float)] {
