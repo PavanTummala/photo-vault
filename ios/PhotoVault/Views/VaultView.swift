@@ -336,20 +336,33 @@ struct VaultView: View {
         let parsed = parse(query)
         // Semantic queries rank by Vision-label confidence; plain
         // filter queries keep newest-first order.
-        let chosen = store.people.filter { selectedPeople.contains($0.id) }
-        let results = store.items.filter(parsed.matches)
-            .filter { item in personQuery.map { FaceSearch.matches(item: item, query: $0) } ?? true }
-            // Intersection: photo must contain EVERY selected person.
-            .filter { item in chosen.allSatisfy {
-                FaceSearch.matches(item: item, query: [$0.embedding]) } }
-            .filter { item in
-                guard selectedMe, let me = store.selfEmbedding else { return true }
-                return FaceSearch.matches(item: item, query: [me])
+        let chosen: [NamedPerson] = store.people.filter {
+            selectedPeople.contains($0.id)
+        }
+        var filtered: [VaultItem] = store.items.filter(parsed.matches)
+        if let personQuery {
+            filtered = filtered.filter {
+                FaceSearch.matches(item: $0, query: personQuery)
             }
-            .map { (item: $0, score: parsed.score($0)) }
-            .sorted { $0.score != $1.score ? $0.score > $1.score
-                                           : $0.item.createdAt > $1.item.createdAt }
-            .map(\.item)
+        }
+        // Intersection: photo must contain EVERY selected person.
+        for person in chosen {
+            filtered = filtered.filter {
+                FaceSearch.matches(item: $0, query: [person.embedding])
+            }
+        }
+        if selectedMe, let me = store.selfEmbedding {
+            filtered = filtered.filter {
+                FaceSearch.matches(item: $0, query: [me])
+            }
+        }
+        let scored: [(item: VaultItem, score: Float)] = filtered.map {
+            (item: $0, score: parsed.score($0))
+        }
+        let results: [VaultItem] = scored.sorted { a, b in
+            if a.score != b.score { return a.score > b.score }
+            return a.item.createdAt > b.item.createdAt
+        }.map(\.item)
         VStack(alignment: .leading, spacing: 16) {
             if !parsed.chips.isEmpty || !chosen.isEmpty || selectedMe {
                 ScrollView(.horizontal, showsIndicators: false) {
