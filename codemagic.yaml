@@ -25,8 +25,13 @@ workflows:
     scripts:
       - name: Fetch OFL fonts (pinned, SHA-256 verified)
         script: sh ios/fetch-fonts.sh
+      - name: Fetch + convert SFace model (pinned, SHA-256 verified)
+        script: |
+          set -o pipefail
+          sh ios/fetch-model.sh 2>&1 | tee fetch-model.log
       - name: Build iOS Simulator (unsigned compile check)
         script: |
+          set -o pipefail
           xcodebuild \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -34,9 +39,13 @@ workflows:
             -configuration Debug \
             -derivedDataPath build/ios \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee build-ios.log
+          STATUS=${PIPESTATUS[0]}
+          echo "=== iOS errors ==="; grep -E 'error:' build-ios.log || true
+          exit $STATUS
       - name: Build macOS (Mac Catalyst, ad-hoc signed)
         script: |
+          set -o pipefail
           xcodebuild \
             -project "$XCODE_PROJECT" \
             -scheme "$XCODE_SCHEME" \
@@ -44,11 +53,17 @@ workflows:
             -configuration Release \
             -derivedDataPath build/macos \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee build-macos.log
+          STATUS=${PIPESTATUS[0]}
+          echo "=== macOS errors ==="; grep -E 'error:' build-macos.log || true
+          if [ $STATUS -ne 0 ]; then exit $STATUS; fi
           APP=$(find build/macos -name 'PhotoVault.app' -maxdepth 6 | head -1)
           echo "Built: $APP"
           ditto -c -k --keepParent "$APP" PhotoVault-macOS.zip
     artifacts:
+      - build-ios.log
+      - build-macos.log
+      - fetch-model.log
       - PhotoVault-macOS.zip
       - build/ios/Build/Products/Debug-iphonesimulator/PhotoVault.app
       - build/macos/Build/Products/Release-maccatalyst/PhotoVault.app
