@@ -141,7 +141,7 @@ final class VaultStore: ObservableObject {
     @discardableResult
     func addPerson(name: String, embedding: [Float], faceJPEG: Data?) -> NamedPerson {
         var thumb: String?
-        if let faceJPEG { thumb = try? storeChunk(faceJPEG).file }
+        if let faceJPEG, let stored = try? storeChunk(faceJPEG) { thumb = stored.file }
         let person = NamedPerson(id: UUID(), name: name, embedding: embedding,
                                  faceThumbFile: thumb)
         people.append(person)
@@ -162,7 +162,7 @@ final class VaultStore: ObservableObject {
             try? FileManager.default.removeItem(at: url)
         }
         people[i].embedding = embedding
-        people[i].faceThumbFile = faceJPEG.flatMap { try? storeChunk($0).file }
+        people[i].faceThumbFile = faceJPEG.flatMap { (try? storeChunk($0))?.file }
         save()
     }
 

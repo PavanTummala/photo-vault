@@ -383,9 +383,7 @@ struct VaultView: View {
             if !parsed.chips.isEmpty || !chosen.isEmpty || selectedMe {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(Array(NSOrderedSet(array: (selectedMe ? ["Me"] : [])
-                                + chosen.map(\.name) + parsed.chips)) as? [String] ?? [],
-                                id: \.self) { chip in
+                        ForEach(chipList(chosen: chosen, parsed: parsed), id: \.self) { chip in
                             Text(chip)
                                 .font(Theme.ui(13))
                                 .foregroundStyle(Theme.textPrimary)
@@ -1094,7 +1092,7 @@ struct VaultView: View {
                 }
                 ForEach(store.people) { person in
                     personCircle(name: person.name,
-                                 image: store.faceThumbData(person).flatMap(UIImage.init(data:)),
+                                 image: store.faceThumbData(person).flatMap { UIImage(data: $0) },
                                  selected: selectedPeople.contains(person.id)) {
                         if selectedPeople.contains(person.id) {
                             selectedPeople.remove(person.id)
@@ -1174,6 +1172,12 @@ struct VaultView: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(name)\(selected ? ", selected" : "")")
+    }
+
+    private func chipList(chosen: [NamedPerson], parsed: ParsedQuery) -> [String] {
+        var seen = Set<String>()
+        return ((selectedMe ? ["Me"] : []) + chosen.map(\.name) + parsed.chips)
+            .filter { seen.insert($0).inserted }
     }
 
     private func bytes(_ count: Int) -> String {
