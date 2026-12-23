@@ -17,7 +17,7 @@ enum FaceSearch {
     }
 
     static func embeddings(in image: UIImage) -> [[Float]] {
-        faceCrops(in: image).map(\.embedding)
+        faceCrops(in: image).map { $0.embedding }
     }
 
     private static func faceCrops(in image: UIImage)
