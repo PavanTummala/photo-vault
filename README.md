@@ -326,3 +326,27 @@ multiple enrollments per person (closest wins), cosine ≥ 0.32,
 clustering-first rescue with "is this you?" confirmation, and ranked
 closest matches instead of a silent 0. Web uses YuNet+SFace ONNX so
 both platforms share one embedding space.
+
+## Web app (GitHub Pages + free backend)
+
+Live (after enabling Pages): https://pavantummala.github.io/photo-vault/
+Static `web/index.html`: per-visitor IndexedDB vault, add/compress,
+blurred scratch-to-reveal with exact %, clustering-first people,
+Add person names the whole matching cluster. Face embeddings come
+from the free Render service (`render.yaml`, `server/Dockerfile`,
+YuNet+SFace, stateless embed-only, CORS locked to Pages origin,
+60 req/min/IP, 3MB cap; sleeps after 15 min, UI shows
+"waking face server…"). Semantic labels off in free web v1
+(search by people/name/date). Feedback via GitHub Issues.
+
+```mermaid
+flowchart LR
+  P["GitHub Pages web/"] --> I["IndexedDB vault per visitor"]
+  P -->|"1024px copy once"| R["Render free face API"]
+  R -->|"faces + 128-d embeddings"| P
+  P --> C["clustering in browser"]
+```
+
+Enable: repo Settings → Pages → Deploy from branch → main → /web.
+Backend: render.com → New → Blueprint → this repo (render.yaml),
+then paste the service URL into the web app Storage → Face API URL.

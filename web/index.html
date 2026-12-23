@@ -1,0 +1,133 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Photo Vault</title>
+<link href="https://fonts.googleapis.com/css2?family=Italiana&family=Cormorant+Garamond:ital@0;1&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#F7F3EC;color:#1E2A33;font-family:"Cormorant Garamond",serif;font-size:19px}
+main{max-width:720px;margin:auto;padding:24px 18px 110px}h1{font-family:Italiana;font-size:72px;font-weight:400;margin:40px 0 0}
+.orb{width:110px;height:110px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff8dc,#F2D98C);margin:30px auto}
+button,input{font:inherit;border-radius:999px;border:1px solid #cbd5cf;padding:12px 18px;background:#FFFDF8}
+button:active{transform:scale(.97)}.primary{background:#4A7A6B;color:white;border:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.chip.sel{background:#4A7A6B;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}.tile{position:relative;border-radius:18px;overflow:hidden;background:#eee}
+.tile canvas{width:100%;display:block;touch-action:none}.badge{position:absolute;right:8px;top:8px;background:#FFFDF8;border-radius:999px;padding:2px 9px;font-size:15px}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,253,248,.92);backdrop-filter:blur(12px);border-top:1px solid #ddd}
+nav button{border:0;background:none;border-radius:0;padding:16px 4px}dialog{border:0;border-radius:24px;background:#FFFDF8;max-width:92vw}
+#viewer img{max-width:100%}small{color:#667}.hidden{display:none}
+</style></head><body><main>
+<section id="lock"><div class="orb"></div><h1 style="text-align:center">vault</h1>
+<p style="text-align:center"><i>Ask → scratch the blur → share what you choose.</i></p>
+<p style="text-align:center"><button class="primary" onclick="enter()">Enter</button></p></section>
+<section id="app" class="hidden">
+<h2 style="font-family:Italiana;font-size:44px;font-weight:400">what are you looking for?</h2>
+<div class="row"><input id="q" placeholder="show all images on my birthday" style="flex:1" onkeydown="if(event.key==='Enter')render()">
+<button onclick="render()">Search</button><button onclick="showAll()">Show all</button></div>
+<p id="status"><small></small></p><h3>People</h3><div id="people" class="row"></div>
+<div class="row" style="margin-top:10px"><button onclick="addPersonDlg.showModal()">+ Add person</button></div>
+<div id="grid" class="grid"></div>
+<section id="storage" class="hidden"><h3>Storage</h3><div id="diag"></div>
+<p><label>Face API URL <input id="api" size="34" placeholder="https://photo-vault-face.onrender.com"></label>
+<button onclick="saveApi()">Save</button></p>
+<p><small>Photos stay in this browser (IndexedDB). A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Semantic labels are off in this free web version — search works by people, name and date.</small></p>
+<p><a href="https://github.com/PavanTummala/photo-vault/issues">Share your experience (GitHub Issues)</a></p>
+<button onclick="clearVault()">Clear vault</button></section>
+</section></main>
+<nav id="tabs" class="hidden"><button onclick="tab('search')">Search</button>
+<label style="text-align:center;padding:16px 4px">Add photos<input id="files" type="file" accept="image/*" multiple hidden onchange="addFiles(this.files)"></label>
+<button onclick="tab('storage')">Storage</button><button onclick="location.reload()">Lock</button></nav>
+<dialog id="addPersonDlg"><h3>Add person</h3><p>Photo + name → whole matching cluster gets that name.</p>
+<input id="pname" placeholder="Name"><input id="pfile" type="file" accept="image/*">
+<p id="perr"></p><div class="row"><button class="primary" onclick="addPerson()">Save person</button>
+<button onclick="addPersonDlg.close()">Cancel</button></div></dialog>
+<dialog id="viewer"><div id="vwrap"></div><p id="vpct"></p>
+<div class="row"><button onclick="resetBlur()">Reset blur</button>
+<button onclick="decodeShare()">Decode fully &amp; share</button>
+<button onclick="viewer.close()">Close</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);let photos=[],people=[],sel=new Set(),cur=null,strokes={};
+let db;const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('pv',1);
+r.onupgradeneeded=()=>{r.result.createObjectStore('photos',{keyPath:'id'});r.result.createObjectStore('people',{keyPath:'id'})};
+r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
+const tx=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
+const all=s=>new Promise(r=>{const o=[];tx(s).openCursor().onsuccess=e=>{const c=e.target.result;c?(o.push(c.value),c.continue()):r(o)}});
+const put=(s,v)=>new Promise(r=>tx(s,'readwrite').put(v).onsuccess=r);
+async function enter(){$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
+await idb();photos=await all('photos');people=await all('people');render();indexPending()}
+function tab(t){$('storage').classList.toggle('hidden',t!=='storage');if(t==='storage')diag()}
+function api(){return localStorage.getItem('pv-api')||''}
+function saveApi(){localStorage.setItem('pv-api',$('api').value.replace(/\/$/,''));status('Face API saved');indexPending()}
+function status(s){$('status').innerHTML='<small>'+s+'</small>'}
+async function imgOf(file,max){const url=URL.createObjectURL(file);const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=url});
+const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
+c.width=im.width*sc;c.height=im.height*sc;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);return c}
+async function addFiles(fs){for(const f of fs){const big=await imgOf(f,1280),thumb=await imgOf(f,512);
+const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:thumb.toDataURL('image/jpeg',.82),
+full:big.toDataURL('image/jpeg',.85),orig:f.size,faces:null};photos.push(p);await put('photos',p)}render();indexPending()}
+async function embed(dataUrl){if(!api())throw new Error('Set Face API URL in Storage first');
+status('waking face server… (free tier can take ~1 min)');
+for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}catch(e){}await new Promise(r=>setTimeout(r,5000))}
+const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
+if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
+return (await r.json()).faces}
+async function indexPending(){for(const p of photos.filter(p=>!p.faces)){try{p.faces=await embed(p.full);await put('photos',p);cluster();render()}
+catch(e){status(e.message);return}}cluster();render()}
+const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+function cluster(){ // assign >=0.48, farthest-member guard, named clusters kept
+const named=people.filter(p=>p.name);people=[...named];
+for(const p of photos)for(const f of p.faces||[]){f.cluster=null;
+let best=null,bs=.48;for(const c of people){const ms=c.members.map(m=>sim(f.embedding,m));
+if(Math.min(...ms)>=.40&&Math.max(...ms)>=bs){bs=Math.max(...ms);best=c}}
+if(!best){best={id:crypto.randomUUID(),name:null,members:[],photos:[]};people.push(best)}
+best.members.push(f.embedding);if(!best.photos.includes(p.id))best.photos.push(p.id);f.cluster=best.id}
+people=people.filter(c=>c.photos.length);people.forEach(c=>put('people',c))}
+async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value.trim();
+if(!f||!name)throw new Error('Photo and name required');
+const c=await imgOf(f,1024),faces=await embed(c.toDataURL('image/jpeg',.85));
+if(!faces.length)throw new Error('No face found — try a clearer photo');
+const e=faces[0].embedding;let best=null,bs=.40;
+for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(e,m)));if(s>bs){bs=s;best=cl}}
+if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
+await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);render();
+status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
+function showAll(){sel.clear();$('q').value='';render()}
+function results(){let r=photos;const q=$('q').value.toLowerCase().trim();
+if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
+if(q&&!['all photos','everything'].includes(q))r=r.filter(p=>(p.name+' '+new Date(p.date).toDateString()).toLowerCase().includes(q));
+return r}
+function render(){$('api').value=api();
+$('people').innerHTML=people.map((c,i)=>`<button class="chip ${sel.has(c.id)?'sel':''}" onclick="toggle('${c.id}')">${c.name||'Person '+(i+1)} · ${c.photos.length} photos</button>`).join('')||'<small>No people yet — add photos, faces cluster automatically.</small>';
+const r=results();status(photos.length+' in vault · showing '+r.length);
+$('grid').innerHTML='';r.forEach(p=>$('grid').append(tile(p)))}
+function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);render()}
+function tile(p){const d=document.createElement('div');d.className='tile';
+const c=document.createElement('canvas');c.width=360;c.height=360;d.append(c);
+const b=document.createElement('span');b.className='badge';d.append(b);drawScratch(c,p,b);
+let moved=false;c.onpointerdown=e=>{moved=false;c.setPointerCapture(e.pointerId);stroke(e,c,p,b)};
+c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b)}};
+c.onclick=()=>{if(!moved)openViewer(p)};return d}
+function stroke(e,c,p,b){const r=c.getBoundingClientRect();
+(strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b)}
+function drawScratch(c,p,b){const x=c.getContext('2d'),im=new Image();im.onload=()=>{
+const s=document.createElement('canvas');s.width=24;s.height=24;s.getContext('2d').drawImage(im,0,0,24,24);
+x.imageSmoothingEnabled=true;x.drawImage(s,0,0,c.width,c.height); // baked blur
+const pts=strokes[p.id]||[];if(pts.length){const m=document.createElement('canvas');m.width=c.width;m.height=c.height;
+const mx=m.getContext('2d');mx.fillStyle='#fff';pts.forEach(([px,py])=>{mx.beginPath();mx.arc(px*c.width,py*c.height,c.width*.1,0,7);mx.fill()});
+const sh=document.createElement('canvas');sh.width=c.width;sh.height=c.height;const sx=sh.getContext('2d');
+sx.drawImage(im,0,0,c.width,c.height);sx.globalCompositeOperation='destination-in';sx.drawImage(m,0,0);x.drawImage(sh,0,0);
+const d=mx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=16)if(d[i])n++;
+b.textContent=Math.round(n/(d.length/16)*100)+'% revealed'}else b.textContent='scratch · tap to open'};
+im.src=p.thumb}
+function openViewer(p){cur=p;$('vwrap').innerHTML='';const d=tile(p);d.querySelector('canvas').width=640;d.querySelector('canvas').height=640;
+$('vwrap').append(d);drawScratch(d.querySelector('canvas'),p,d.querySelector('.badge'));viewer.showModal()}
+function resetBlur(){if(cur)delete strokes[cur.id];viewer.close();render()}
+async function decodeShare(){const r=await fetch(cur.full),blob=await r.blob();
+const f=new File([blob],cur.name||'photo.jpg',{type:'image/jpeg'});
+if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
+else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=f.name;a.click()}}
+function diag(){const faces=photos.flatMap(p=>p.faces||[]);
+$('diag').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
+Face API: ${api()||'not set'}<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
+async function clearVault(){if(!confirm('Clear all photos and people in this browser?'))return;
+tx('photos','readwrite').clear();tx('people','readwrite').clear();photos=[];people=[];render()}
+</script></body></html>

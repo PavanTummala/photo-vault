@@ -29,6 +29,7 @@ DB = os.environ.get("FACE_DB", f"{HERE}/faces.db")
 ASSIGN = float(os.environ.get("FACE_ASSIGN_SIM", "0.42"))  # join cluster;
 # stricter than 0.363 match threshold: small group faces false-merge below it
 _lock = threading.Lock()
+_hits = {}
 _det = cv2.FaceDetectorYN.create(f"{HERE}/models/yunet.onnx", "", (640, 640), 0.6, 0.3, 5000)
 _rec = cv2.FaceRecognizerSF.create(f"{HERE}/models/sface.onnx", "")
 
@@ -143,7 +144,7 @@ class H(BaseHTTPRequestHandler):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", os.environ.get("CORS_ORIGIN","*"))
         self.send_header("Access-Control-Allow-Headers",
                          "Authorization, Content-Type, X-Photo-Id")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
@@ -155,7 +156,9 @@ class H(BaseHTTPRequestHandler):
             self._send(401, {"error": "bad token"}); return False
         return True
     def _body(self):
-        return self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        n=int(self.headers.get("Content-Length",0))
+        if n>3_000_000: raise ValueError("image too large (3MB cap)")
+        return self.rfile.read(n)
     def do_OPTIONS(self): self._send(204, {})
     def do_GET(self):
         path = urlparse(self.path).path
@@ -182,6 +185,9 @@ class H(BaseHTTPRequestHandler):
                       "(SELECT person_id FROM faces WHERE person_id IS NOT NULL)")
         self._send(200, {"deleted": pid, "faces": n})
     def do_POST(self):
+        ip=self.client_address[0]; now=time.time()
+        hits=[t for t in _hits.get(ip,[]) if now-t<60]; _hits[ip]=hits+[now]
+        if len(hits)>=60: return self._send(429,{"error":"rate limit 60/min"})
         if not self._auth(): return
         path = urlparse(self.path).path
         try:

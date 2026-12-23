@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: photo-vault-face
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /health
+    envVars:
+      - key: CORS_ORIGIN
+        value: https://pavantummala.github.io
