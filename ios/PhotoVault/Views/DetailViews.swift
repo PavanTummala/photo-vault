@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 
 // MARK: - Photo: blurred preview, draw to reveal (explicit decoding)
+// Reveal % = exact scratched area (stroke-mask coverage), as in the prototype.
 //
 // Decoding is a decision the user makes with a finger, never a side
 // effect of browsing: the photo opens fully blurred (thumbnail only),
