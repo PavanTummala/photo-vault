@@ -1,3 +1,7 @@
+# Catalyst audit (2026-12-23): SUPPORTS_MACCATALYST + macOS 14 target;
+# iOS-only APIs guarded with #if targetEnvironment(macCatalyst)
+# (complete file protection); PhotosPicker/PhotoKit/Vision/LAContext
+# (Touch ID) all available on Catalyst; no UIKit-only calls unguarded.
 # XcodeGen fallback: `brew install xcodegen && cd ios && xcodegen generate`
 name: PhotoVault
 options:
