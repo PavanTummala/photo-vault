@@ -329,7 +329,7 @@ both platforms share one embedding space.
 
 ## Web app (GitHub Pages + free backend)
 
-Live (after enabling Pages): https://pavantummala.github.io/photo-vault/
+Live: https://pavantummala.github.io/photo-vault/ · Face API: https://photo-vault-face.onrender.com (baked in as default, no paste needed)
 Static `docs/index.html` (mirrored in `web/`): per-visitor IndexedDB vault, add/compress,
 blurred scratch-to-reveal with exact %, clustering-first people,
 Add person names the whole matching cluster. Face embeddings come
@@ -349,4 +349,4 @@ flowchart LR
 
 Enable: repo Settings → Pages → Deploy from branch → main → /docs.
 Backend: render.com → New → Blueprint → this repo (render.yaml),
-then paste the service URL into the web app Storage → Face API URL.
+the service URL is baked into the web app (override in Storage if self-hosting).
