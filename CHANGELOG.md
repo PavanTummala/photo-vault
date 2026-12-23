@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 (iOS CI green; Codemagic connected)
+- GitHub Actions iOS build green: run #15, commit fa1d5d3 (fix:
+  SDKROOT/SUPPORTED_PLATFORMS set, SWIFT_VERSION 5.0).
+- Codemagic connected for cloud macOS (Catalyst) + iOS builds;
+  this commit triggers its first push-to-main build.
+
 ## 2026-12-23 (layout: tab bar pinned to bottom)
 - Tab bar pinned to the very bottom edge (full-bleed background,
   home-indicator inset as padding, no dead strip below the bar);
