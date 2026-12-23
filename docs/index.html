@@ -33,6 +33,7 @@ h2{font-family:Italiana,serif;font-size:54px;font-weight:400;line-height:1.12;ma
 .tile canvas{width:100%;height:100%;display:block;touch-action:none}
 .badge{position:absolute;right:8px;top:8px;background:rgba(255,253,248,.92);border-radius:999px;padding:2px 10px;font-size:14px;color:#46525a}
 .empty{color:var(--mut);font-style:italic;margin-top:26px}
+.acts{display:flex;gap:18px;padding:8px 6px 2px}.acts button{background:none;border:0;padding:6px;color:var(--ink)}.acts svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.acts .dim{margin-left:auto;color:var(--mut);font-size:14px;align-self:center}
 /* storage */
 .card{background:var(--surf);border:1px solid var(--line);border-radius:26px;padding:22px;margin-top:18px;line-height:1.55}
 .card input{width:100%;border:1px solid var(--line);border-radius:999px;padding:12px 18px;background:var(--bone);margin:8px 0}
@@ -86,8 +87,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <p id="perr" style="color:#b3543f"></p><div class="row"><button class="btn" onclick="addPerson()">Save person</button>
 <button class="ghost" onclick="addPersonDlg.close()">Cancel</button></div></dialog>
 <dialog id="viewer"><div id="vwrap"></div>
-<div class="row" style="margin-top:14px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
-<button class="btn" onclick="decodeShare()">Decode fully &amp; share</button>
+<div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
 const $=id=>document.getElementById(id);let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false;
@@ -107,9 +107,9 @@ function status(s){$('status').textContent=s}
 async function imgOf(file,max){const url=URL.createObjectURL(file);const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=url});
 const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
 c.width=im.width*sc;c.height=im.height*sc;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);return c}
-async function addFiles(fs){for(const f of fs){const big=await imgOf(f,1280),thumb=await imgOf(f,512);
+async function addFiles(fs){for(const f of fs){const big=await imgOf(f,2560),thumb=await imgOf(f,640);
 const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:thumb.toDataURL('image/jpeg',.82),
-full:big.toDataURL('image/jpeg',.85),orig:f.size,faces:null,w:big.width,h:big.height};photos.push(p);await put('photos',p)}render();indexPending()}
+full:big.toDataURL('image/jpeg',.92),orig:f.size,faces:null,w:big.width,h:big.height};photos.push(p);await put('photos',p)}render();indexPending()}
 async function embed(dataUrl){if(!api())throw new Error('Set Face API URL in Storage first');
 status('waking face server…');
 for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}catch(e){}await new Promise(r=>setTimeout(r,5000))}
@@ -117,8 +117,9 @@ const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'appli
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
 return (await r.json()).faces}
-async function indexPending(){for(const p of photos.filter(p=>!p.faces)){try{p.faces=await embed(p.full);await put('photos',p);cluster();render()}
+async function indexPending(){for(const p of photos.filter(p=>!p.faces)){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;p.faces=await embed(fc.toDataURL('image/jpeg',.88));await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
+async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 function cluster(){ // assign >=0.48, farthest-member guard, named clusters kept
 const named=people.filter(p=>p.name);people=[...named];
@@ -142,7 +143,7 @@ function search(){view='results';render()}
 function goHome(){view='home';sel.clear();$('q').value='';render()}
 function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!R){$('q').focus();return}const r=new R();r.onresult=e=>{$('q').value=e.results[0][0].transcript;search()};r.start()}
-function isTiny(p,f){if(!f.bbox)return false;const W=p.w||1280;return f.bbox[2]/W<.07||(f.quality!=null&&f.quality<.25)}
+function isTiny(p,f){if(!f.bbox)return false;const W=p.faceW||p.w||1280;return f.bbox[2]/W<.07||(f.quality!=null&&f.quality<.25)}
 function clusterHasReal(c){return photos.some(p=>(p.faces||[]).some(f=>f.cluster===c.id&&!isTiny(p,f)))}
 function mainPeople(){return people.filter(c=>(c.name||c.photos.length>=2)&&clusterHasReal(c))}
 function otherPeople(){const m=new Set(mainPeople().map(c=>c.id));return people.filter(c=>!m.has(c.id))}
@@ -181,34 +182,47 @@ $('rhead').textContent=(names.length?names.join(' and '):($('q').value.trim()||'
 $('grid').innerHTML=r.length?'':'<p class=empty>Nothing here yet.</p>';
 r.forEach(p=>$('grid').append(tile(p)))}}
 function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);view=sel.size?'results':'home';render()}
-function tile(p){const d=document.createElement('div');d.className='tile';
-const c=document.createElement('canvas');c.width=360;c.height=360;d.append(c);
-const b=document.createElement('span');b.className='badge';d.append(b);drawScratch(c,p,b);
-let moved=false;c.onpointerdown=e=>{moved=false;c.setPointerCapture(e.pointerId);stroke(e,c,p,b)};
-c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b)}};
-c.onclick=()=>{if(!moved)openViewer(p)};return d}
-function stroke(e,c,p,b){const r=c.getBoundingClientRect();
-(strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b)}
-function drawScratch(c,p,b){const x=c.getContext('2d'),im=new Image();im.onload=()=>{
+const PLANE='<svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
+const DL='<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
+function acts(p){const a=document.createElement('div');a.className='acts';
+a.innerHTML=`<button title="Share" aria-label="Share photo">${PLANE}</button><button title="Decode & download" aria-label="Download full photo">${DL}</button><span class="dim">${p.w||''}×${p.h||''}</span>`;
+a.children[0].onclick=()=>sharePhoto(p);a.children[1].onclick=()=>downloadPhoto(p);return a}
+function tile(p,full){const wrap=document.createElement('div');
+const d=document.createElement('div');d.className='tile';if(full)d.style.aspectRatio=(p.w||1)+'/'+(p.h||1);
+const c=document.createElement('canvas');
+if(full){const sc=Math.min(1,1080/Math.max(p.w||1080,p.h||1080));c.width=Math.round((p.w||1080)*sc);c.height=Math.round((p.h||1080)*sc)}else{c.width=360;c.height=360}
+d.append(c);const b=document.createElement('span');b.className='badge';d.append(b);
+drawScratch(c,p,b,full);
+let moved=false;c.onpointerdown=e=>{moved=false;try{c.setPointerCapture(e.pointerId)}catch(_){}stroke(e,c,p,b,full)};
+c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b,full)}};
+if(!full)c.onclick=()=>{if(!moved)openViewer(p)};
+wrap.append(d,acts(p));return wrap}
+function stroke(e,c,p,b,full){const r=c.getBoundingClientRect();
+(strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b,full)}
+function drawScratch(c,p,b,full){const x=c.getContext('2d'),im=new Image();im.onload=()=>{
+const cover=(ctx,src)=>{const sc=Math.max(c.width/src.width,c.height/src.height),w=src.width*sc,h=src.height*sc;ctx.drawImage(src,(c.width-w)/2,(c.height-h)/2,w,h)};
 const s=document.createElement('canvas');s.width=24;s.height=24;s.getContext('2d').drawImage(im,0,0,24,24);
-x.imageSmoothingEnabled=true;x.drawImage(s,0,0,c.width,c.height); // baked blur
+x.imageSmoothingEnabled=true;cover(x,s); // baked blur
 const pts=strokes[p.id]||[];if(pts.length){const m=document.createElement('canvas');m.width=c.width;m.height=c.height;
 const mx=m.getContext('2d');mx.fillStyle='#fff';pts.forEach(([px,py])=>{mx.beginPath();mx.arc(px*c.width,py*c.height,c.width*.1,0,7);mx.fill()});
 const sh=document.createElement('canvas');sh.width=c.width;sh.height=c.height;const sx=sh.getContext('2d');
-sx.drawImage(im,0,0,c.width,c.height);sx.globalCompositeOperation='destination-in';sx.drawImage(m,0,0);x.drawImage(sh,0,0);
+cover(sx,im);sx.globalCompositeOperation='destination-in';sx.drawImage(m,0,0);x.drawImage(sh,0,0);
 const d=mx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=16)if(d[i])n++;
 b.textContent=Math.round(n/(d.length/16)*100)+'% revealed'}else b.textContent='scratch · tap to open'};
-im.src=p.thumb}
-function openViewer(p){cur=p;$('vwrap').innerHTML='';const d=tile(p);d.querySelector('canvas').width=640;d.querySelector('canvas').height=640;
-$('vwrap').append(d);drawScratch(d.querySelector('canvas'),p,d.querySelector('.badge'));viewer.showModal()}
+im.src=full?p.full:p.thumb}
+function openViewer(p){cur=p;$('vwrap').innerHTML='';$('vwrap').append(tile(p,true));viewer.showModal()}
 function resetBlur(){if(cur)delete strokes[cur.id];viewer.close();render()}
-async function decodeShare(){const r=await fetch(cur.full),blob=await r.blob();
-const f=new File([blob],cur.name||'photo.jpg',{type:'image/jpeg'});
+async function photoFile(p){const blob=await(await fetch(p.full)).blob();
+const name=(p.name||'photo').replace(/\.[^.]+$/,'')+'.jpg';return new File([blob],name,{type:'image/jpeg'})}
+async function sharePhoto(p){try{const f=await photoFile(p);
 if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});
-else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=f.name;a.click()}}
+else downloadPhoto(p)}catch(e){if(e.name!=='AbortError')status(e.message)}}
+async function downloadPhoto(p){const f=await photoFile(p),a=document.createElement('a');
+a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+status('decoded · '+(p.w||'')+'×'+(p.h||''))}
 function diag(){const faces=photos.flatMap(p=>p.faces||[]);
 $('diag').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
-Face API: ${api()}<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
+Face API: ${api()}<br>Stored: up to 2560px JPEG q92 · decode exports that full stored image<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
 async function clearVault(){if(!confirm('Clear all photos and people in this browser?'))return;
 tx('photos','readwrite').clear();tx('people','readwrite').clear();photos=[];people=[];render()}
 </script></body></html>
