@@ -1,4 +1,5 @@
 import AVKit
+import CoreImage
 import Photos
 import SwiftUI
 import UIKit
@@ -23,6 +24,8 @@ final class RevealSession: ObservableObject {
         var strokes: [[CGPoint]] = []
         var tiles: [TileRef: UIImage] = [:]
         var bytes = 0
+        /// Exact scratched-area fraction (stroke-mask coverage), 0...1.
+        var coverage = 0.0
     }
     @Published private(set) var reveals: [UUID: Reveal] = [:]
 
@@ -34,8 +37,7 @@ final class RevealSession: ObservableObject {
     func reset(_ item: VaultItem) { reveals[item.id] = nil }
     func clearAll() { reveals = [:] }
     func fraction(for item: VaultItem) -> Double {
-        guard !item.tiles.isEmpty, let reveal = reveals[item.id] else { return 0 }
-        return Double(reveal.tiles.count) / Double(item.tiles.count)
+        reveals[item.id]?.coverage ?? 0
     }
 }
 
@@ -55,14 +57,22 @@ struct PhotoDetailView: View {
     @State private var showDeleteOriginal = false
     @State private var statusMessage: String?
 
-    private let brush: CGFloat = 72   // reveal brush diameter, points
+    /// Reveal brush diameter as a fraction of image width, so the mask,
+    /// coverage math, and shared region agree at any display size.
+    private let brushFraction: CGFloat = 0.20
+    /// Cells of a 256-wide grid the brush has actually covered: the
+    /// exact scratched area, like the prototype's canvas mask.
+    @State private var coveredCells: Set<Int> = []
+    private var gridW: Int { 256 }
+    private var gridH: Int { max(1, Int((256.0 * Double(item.height) / Double(max(1, item.width))).rounded())) }
 
     private var allStrokes: [[CGPoint]] {
         currentStroke.isEmpty ? strokes : strokes + [currentStroke]
     }
+    /// Exact % of the photo scratched clear (stroke-mask coverage),
+    /// NOT decoded-tile count. Decoded bytes stay a separate meter.
     private var revealedFraction: Double {
-        guard !item.tiles.isEmpty else { return 0 }
-        return Double(decodedTiles.count) / Double(item.tiles.count)
+        Double(coveredCells.count) / Double(gridW * gridH)
     }
     private var hasReveal: Bool { !decodedTiles.isEmpty }
 
@@ -144,6 +154,8 @@ struct PhotoDetailView: View {
                 strokes = saved.strokes
                 decodedTiles = saved.tiles
                 decodedBytes = saved.bytes
+                coveredCells = []
+                for stroke in saved.strokes { markStroke(stroke) }
             }
         }
         .sheet(item: $shareItem) { item in
@@ -208,16 +220,17 @@ struct PhotoDetailView: View {
                                 path.addLine(to: point(p, in: canvasSize))
                             }
                             context.stroke(path, with: .color(.white),
-                                           style: StrokeStyle(lineWidth: brush,
+                                           style: StrokeStyle(lineWidth: canvasSize.width * brushFraction,
                                                               lineCap: .round,
                                                               lineJoin: .round))
                         }
                         // A tap (single point) still reveals a brush dot.
                         for stroke in allStrokes where stroke.count == 1 {
                             let c = point(stroke[0], in: canvasSize)
+                            let d = canvasSize.width * brushFraction
                             context.fill(Path(ellipseIn: CGRect(
-                                x: c.x - brush / 2, y: c.y - brush / 2,
-                                width: brush, height: brush)), with: .color(.white))
+                                x: c.x - d / 2, y: c.y - d / 2,
+                                width: d, height: d)), with: .color(.white))
                         }
                     }
                 }
@@ -247,8 +260,14 @@ struct PhotoDetailView: View {
                         let p = CGPoint(
                             x: min(1, max(0, value.location.x / size.width)),
                             y: min(1, max(0, value.location.y / size.height)))
-                        if currentStroke.last.map({ hypot($0.x - p.x, $0.y - p.y) > 0.004 }) ?? true {
+                        if let last = currentStroke.last {
+                            if hypot(last.x - p.x, last.y - p.y) > 0.004 {
+                                currentStroke.append(p)
+                                markSegment(from: last, to: p)
+                            }
+                        } else {
                             currentStroke.append(p)
+                            markSegment(from: p, to: p)
                         }
                         decodeTiles(under: p, canvas: size)
                     }
@@ -268,8 +287,8 @@ struct PhotoDetailView: View {
 
     /// Decrypt+decode only tiles intersecting the brush circle at `p`.
     private func decodeTiles(under p: CGPoint, canvas: CGSize) {
-        let rx = (brush / 2) / canvas.width    // brush radius, normalized
-        let ry = (brush / 2) / canvas.height
+        let rx = brushFraction / 2             // brush radius, normalized
+        let ry = brushFraction / 2 * canvas.width / max(1, canvas.height)
         for tile in item.tiles where decodedTiles[tile] == nil {
             let x0 = CGFloat(tile.col * item.tileSize) / CGFloat(item.width)
             let x1 = CGFloat(min(item.width, (tile.col + 1) * item.tileSize)) / CGFloat(item.width)
@@ -281,6 +300,42 @@ struct PhotoDetailView: View {
                   let image = UIImage(data: data) else { continue }
             decodedTiles[tile] = image
             decodedBytes += data.count
+        }
+    }
+
+    // MARK: Exact coverage: rasterize strokes on a 256-wide grid
+
+    private func markStroke(_ stroke: [CGPoint]) {
+        guard let first = stroke.first else { return }
+        if stroke.count == 1 { markSegment(from: first, to: first); return }
+        for i in 1..<stroke.count { markSegment(from: stroke[i - 1], to: stroke[i]) }
+    }
+
+    /// Mark every grid cell whose center lies within the brush radius of
+    /// segment a-b. Work in scaled coords (x, y/aspect) where the brush
+    /// is a circle of radius brushFraction/2. Only the segment's
+    /// bounding box of cells is tested, so this stays cheap per move.
+    private func markSegment(from a: CGPoint, to b: CGPoint) {
+        let aspect = CGFloat(item.width) / max(1, CGFloat(item.height))
+        let r = brushFraction / 2
+        let a2 = CGPoint(x: a.x, y: a.y / aspect)
+        let b2 = CGPoint(x: b.x, y: b.y / aspect)
+        let minGX = max(0, Int((min(a2.x, b2.x) - r) * CGFloat(gridW)))
+        let maxGX = min(gridW - 1, Int((max(a2.x, b2.x) + r) * CGFloat(gridW)))
+        let minGY = max(0, Int((min(a.y, b.y) - r * aspect) * CGFloat(gridH)))
+        let maxGY = min(gridH - 1, Int((max(a.y, b.y) + r * aspect) * CGFloat(gridH)))
+        guard minGX <= maxGX, minGY <= maxGY else { return }
+        let dx = b2.x - a2.x, dy = b2.y - a2.y
+        let len2 = dx * dx + dy * dy
+        for gy in minGY...maxGY {
+            for gx in minGX...maxGX {
+                let c = CGPoint(x: (CGFloat(gx) + 0.5) / CGFloat(gridW),
+                                y: (CGFloat(gy) + 0.5) / CGFloat(gridH) / aspect)
+                var t: CGFloat = 0
+                if len2 > 0 { t = min(1, max(0, ((c.x - a2.x) * dx + (c.y - a2.y) * dy) / len2)) }
+                let px = a2.x + t * dx - c.x, py = a2.y + t * dy - c.y
+                if px * px + py * py <= r * r { coveredCells.insert(gy * gridW + gx) }
+            }
         }
     }
 
@@ -308,7 +363,8 @@ struct PhotoDetailView: View {
     private func saveReveal() {
         reveals.store(RevealSession.Reveal(strokes: strokes,
                                            tiles: decodedTiles,
-                                           bytes: decodedBytes), for: item)
+                                           bytes: decodedBytes,
+                                           coverage: revealedFraction), for: item)
     }
 
     private func resetBlur() {
@@ -316,6 +372,7 @@ struct PhotoDetailView: View {
         currentStroke = []
         decodedTiles = [:]
         decodedBytes = 0
+        coveredCells = []
         reveals.reset(item)
         statusMessage = "Blur restored."
     }
@@ -326,9 +383,9 @@ struct PhotoDetailView: View {
         guard let first = pts.first else { return nil }
         var rect = CGRect(x: first.x, y: first.y, width: 0, height: 0)
         for p in pts { rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0)) }
-        // Grow by half a brush so the shared crop matches what was seen
-        // (approximate: brush is in points, image scale varies).
-        return rect.insetBy(dx: -0.06, dy: -0.06)
+        // Grow by half a brush so the crop contains the full stroke.
+        let aspect = CGFloat(item.width) / max(1, CGFloat(item.height))
+        return rect.insetBy(dx: -brushFraction / 2, dy: -brushFraction / 2 * aspect)
             .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
@@ -336,7 +393,8 @@ struct PhotoDetailView: View {
         guard let bounds = revealedBounds else { return }
         do {
             shareItem = ShareItem(url: try ShareExporter.exportRegion(
-                item, store: store, tiles: Set(decodedTiles.keys), bounds: bounds))
+                item, store: store, tiles: decodedTiles, bounds: bounds,
+                strokes: allStrokes, brushFraction: brushFraction))
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -505,29 +563,72 @@ enum ShareExporter {
         return try SecureTemp.write(jpeg, name: "photo.jpg")
     }
 
-    /// Share only the revealed region: stitch ONLY the already-decoded
-    /// tiles, cropped to the drawn bounding box (normalized coords).
-    /// No other tile is decrypted. Temp JPEG deleted after sharing.
+    /// Share exactly what was scratched: sharp decoded tiles visible
+    /// ONLY inside the stroke mask, frosted blur everywhere else in the
+    /// crop — never the full bounding box. Uses already-decoded tiles;
+    /// no other tile is decrypted. Temp JPEG deleted after sharing.
     static func exportRegion(_ item: VaultItem, store: VaultStore,
-                             tiles: Set<TileRef>, bounds: CGRect) throws -> URL {
+                             tiles: [TileRef: UIImage], bounds: CGRect,
+                             strokes: [[CGPoint]],
+                             brushFraction: CGFloat) throws -> URL {
         let crop = CGRect(x: bounds.minX * CGFloat(item.width),
                           y: bounds.minY * CGFloat(item.height),
                           width: max(1, bounds.width * CGFloat(item.width)),
                           height: max(1, bounds.height * CGFloat(item.height)))
         let renderer = UIGraphicsImageRenderer(size: crop.size)
-        let image = renderer.image { _ in
-            for tile in tiles {
-                guard let data = try? store.readChunk(tile.file, expectedSHA256: tile.sha256),
-                      let tileImage = UIImage(data: data) else { continue }
+        let image = renderer.image { rendererContext in
+            let ctx = rendererContext.cgContext
+            // Frosted base: blurred thumbnail across the whole crop.
+            if let data = try? store.readChunk(item.thumbFile),
+               let thumb = UIImage(data: data),
+               let blurred = blurred(thumb, radius: max(8, crop.width / 40)) {
+                blurred.draw(in: CGRect(x: -crop.minX, y: -crop.minY,
+                                        width: CGFloat(item.width),
+                                        height: CGFloat(item.height)))
+            } else {
+                UIColor(white: 0.85, alpha: 1).setFill()
+                ctx.fill(CGRect(origin: .zero, size: crop.size))
+            }
+            // Clip to the exact scratched strokes, then draw sharp tiles.
+            ctx.saveGState()
+            let path = CGMutablePath()
+            for stroke in strokes where !stroke.isEmpty {
+                let pts = stroke.map {
+                    CGPoint(x: $0.x * CGFloat(item.width) - crop.minX,
+                            y: $0.y * CGFloat(item.height) - crop.minY)
+                }
+                path.move(to: pts[0])
+                if pts.count == 1 { path.addLine(to: pts[0]) }
+                for pt in pts.dropFirst() { path.addLine(to: pt) }
+            }
+            ctx.addPath(path)
+            ctx.setLineWidth(brushFraction * CGFloat(item.width))
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.replacePathWithStrokedPath()
+            ctx.clip()
+            for (tile, tileImage) in tiles {
                 tileImage.draw(at: CGPoint(
                     x: CGFloat(tile.col * item.tileSize) - crop.minX,
                     y: CGFloat(tile.row * item.tileSize) - crop.minY))
             }
+            ctx.restoreGState()
         }
         guard let jpeg = image.jpegData(compressionQuality: 0.92) else {
             throw VaultError.importFailed("region share encode")
         }
         return try SecureTemp.write(jpeg, name: "region.jpg")
+    }
+
+    private static func blurred(_ image: UIImage, radius: CGFloat) -> UIImage? {
+        guard let input = CIImage(image: image),
+              let filter = CIFilter(name: "CIGaussianBlur") else { return image }
+        filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
+        filter.setValue(radius, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: input.extent),
+              let cg = CIContext().createCGImage(output, from: input.extent)
+        else { return image }
+        return UIImage(cgImage: cg)
     }
 }
 

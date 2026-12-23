@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-23 (exact scratch reveal %)
+- Reveal % is now the exact scratched area: strokes rasterized on a
+  256-wide grid, covered cells counted (like the prototype mask),
+  not decoded-tile count. Gallery badge uses the same number.
+- Share revealed region masks to the exact strokes: sharp inside,
+  frosted blur outside — no longer the full bounding box.
+- Brush is a fixed fraction of image width so mask, %, and share agree.
+
 ## 2026-12-23 (iOS CI green; Codemagic connected)
 - GitHub Actions iOS build green: run #15, commit fa1d5d3 (fix:
   SDKROOT/SUPPORTED_PLATFORMS set, SWIFT_VERSION 5.0).
