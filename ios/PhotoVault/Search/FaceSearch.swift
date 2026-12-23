@@ -20,8 +20,45 @@ import Vision
 /// closed. (Embeddings from the old Vision feature-print build have a
 /// different dimension and simply never match; re-import to re-index.)
 enum FaceSearch {
-    /// OpenCV's recommended cosine threshold for SFace.
-    static let matchThreshold: Float = 0.363
+    /// Cosine threshold for SFace. OpenCV recommends 0.363 for
+    /// verification; vault search needs recall across camera-vs-archive
+    /// enrollment variance, and matching is max over multiple member
+    /// embeddings, so 0.32: still far above unrelated faces (~0-0.15)
+    /// while catching same-person pose/light changes. Clustering
+    /// stays stricter (0.40) so unknown groups don't collapse.
+    static let matchThreshold: Float = 0.32
+
+    private static func flipped(_ image: CGImage) -> CGImage? {
+        guard let ctx = CGContext(
+            data: nil, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.translateBy(x: CGFloat(image.width), y: 0)
+        ctx.scaleBy(x: -1, y: 1)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width,
+                                   height: image.height))
+        return ctx.makeImage()
+    }
+
+    /// Enrollment quality: face size + detector confidence.
+    /// Returns a retake hint when the photo will match poorly.
+    static func enrollmentHint(in image: UIImage) -> String? {
+        guard let cg = image.cgImage else { return "No face found." }
+        let request = VNDetectFaceLandmarksRequest()
+        _ = try? VNImageRequestHandler(cgImage: cg, options: [:])
+            .perform([request])
+        guard let face = request.results?.max(by: {
+            $0.boundingBox.width < $1.boundingBox.width
+        }) else { return "No face found in that photo." }
+        if face.boundingBox.width < 0.18 {
+            return "Face is small — saved, but retake closer for better matching."
+        }
+        if face.confidence < 0.7 {
+            return "Face is dim or turned — saved, but a clearer front photo matches better."
+        }
+        return nil
+    }
 
     /// Largest face: embedding + tight face-only crop (for people chips).
     static func largestFace(in image: UIImage) -> (embedding: [Float], crop: UIImage)? {
@@ -30,7 +67,37 @@ enum FaceSearch {
     }
 
     static func embeddings(in image: UIImage) -> [[Float]] {
-        faceCrops(in: image).map { $0.embedding }
+        embeddingsResult(in: image) ?? []
+    }
+
+    /// nil = indexing failed (model missing / Vision error) and must
+    /// be retried later; [] = genuinely no face. Never conflate them:
+    /// the web build marked missed faces "checked" and Me stayed 0.
+    /// Adaptive: detect at 1024px first (fast), retry full size only
+    /// when no face was found.
+    static func embeddingsResult(in image: UIImage) -> [[Float]]? {
+        guard SFaceEmbedder.shared.isAvailable else { return nil }
+        let small = image.resized(maxEdge: 1024)
+        let found = faceCrops(in: small).map { $0.embedding }
+        if !found.isEmpty { return found }
+        if small.size == image.size { return [] }
+        return faceCrops(in: image).map { $0.embedding }
+    }
+
+    static func cosine(_ a: [Float], _ b: [Float]) -> Float {
+        guard a.count == b.count, !a.isEmpty else { return 0 }
+        return zip(a, b).reduce(Float(0)) { $0 + $1.0 * $1.1 }
+    }
+
+    /// L2-normalized centroid of embeddings (cluster/person merge).
+    static func average(_ embeddings: [[Float]]) -> [Float] {
+        guard let first = embeddings.first else { return [] }
+        var sum = [Float](repeating: 0, count: first.count)
+        for e in embeddings where e.count == first.count {
+            for i in sum.indices { sum[i] += e[i] }
+        }
+        let norm = sqrt(sum.reduce(0) { $0 + $1 * $1 })
+        return norm > 0 ? sum.map { $0 / norm } : first
     }
 
     private static func faceCrops(in image: UIImage)
@@ -45,8 +112,14 @@ enum FaceSearch {
         for face in faces {
             guard let points = fivePoints(face, width: width, height: height),
                   let aligned = align(cgImage, points: points),
-                  let embedding = SFaceEmbedder.shared.embedding(of: aligned)
+                  let raw = SFaceEmbedder.shared.embedding(of: aligned)
             else { continue }
+            // Flip augmentation: average embedding with mirrored face.
+            // Cheap, cancels left/right lighting+pose asymmetry, and
+            // both index and enrollment use it, so they stay comparable.
+            let embedding = flipped(aligned)
+                .flatMap { SFaceEmbedder.shared.embedding(of: $0) }
+                .map { average([raw, $0]) } ?? raw
             // Face-only crop for chips: tight box, no padding.
             let box = face.boundingBox
             let rect = CGRect(x: max(0, box.minX * width),
@@ -175,6 +248,7 @@ enum FaceSearch {
 /// SFace.mlmodelc in the bundle. Loaded once, on-device only.
 final class SFaceEmbedder {
     static let shared = SFaceEmbedder()
+    var isAvailable: Bool { model != nil }
     private let model: MLModel?
     private init() {
         if let url = Bundle.main.url(forResource: "SFace", withExtension: "mlmodelc") {
@@ -321,14 +395,214 @@ enum SemanticSearch {
                 let parts = Set(entry.label.lowercased()
                     .components(separatedBy: CharacterSet.alphanumerics.inverted)
                     .filter { !$0.isEmpty })
-                if !parts.isDisjoint(with: expanded) {
-                    best = max(best, entry.confidence)
+                let partial = parts.contains { part in
+                    expanded.contains {
+                        part.hasPrefix($0) || ($0.count >= 4 && $0.hasPrefix(part))
+                    }
                 }
+                if partial { best = max(best, entry.confidence) }
             }
             total += best
             let haystack = "\(item.name) \(item.placeName ?? "") \(item.ocrText ?? "")".lowercased()
             if haystack.contains(term) { total += 0.6 }
         }
         return total
+    }
+}
+
+
+// MARK: - Clustering-first people
+//
+// Every indexed face joins a cluster; unknown clusters surface as
+// "Person 1 · N photos" chips. Naming a cluster (or uploading a
+// named photo that falls into it) names the whole cluster. A
+// multi-face photo belongs to several clusters, so selecting two
+// people intersects. Leader clustering: centroid-first, assign at
+// cosine >= 0.40, merge centroids >= 0.45, outliers stay singleton.
+// O(faces x clusters); recomputed from the index, nothing extra stored.
+struct FaceCluster: Identifiable {
+    var id: String
+    var label: String
+    var centroid: [Float]
+    var members: [[Float]]
+    var itemIDs: Set<UUID>
+    var photoCount: Int { itemIDs.count }
+    func matches(_ item: VaultItem) -> Bool {
+        item.faceEmbeddings.contains { face in
+            FaceSearch.cosine(face, centroid) >= FaceSearch.matchThreshold
+                || members.contains {
+                    FaceSearch.cosine(face, $0) >= FaceSearch.matchThreshold
+                }
+        }
+    }
+}
+
+enum FaceClusters {
+    static func compute(items: [VaultItem], known: [[Float]]) -> [FaceCluster] {
+        var clusters: [FaceCluster] = []
+        for item in items {
+            for (faceIndex, face) in item.faceEmbeddings.enumerated() {
+                // Faces already named (people / me) are not unknown.
+                if known.contains(where: {
+                    FaceSearch.cosine(face, $0) >= FaceSearch.matchThreshold
+                }) { continue }
+                if let i = clusters.indices.max(by: {
+                    FaceSearch.cosine(face, clusters[$0].centroid)
+                        < FaceSearch.cosine(face, clusters[$1].centroid)
+                }), FaceSearch.cosine(face, clusters[i].centroid) >= 0.40 {
+                    clusters[i].members.append(face)
+                    clusters[i].itemIDs.insert(item.id)
+                    clusters[i].centroid = FaceSearch.average(clusters[i].members)
+                } else {
+                    clusters.append(FaceCluster(
+                        id: "\(item.id.uuidString)-\(faceIndex)", label: "",
+                        centroid: face, members: [face], itemIDs: [item.id]))
+                }
+            }
+        }
+        // Merge clusters whose centroids drifted together.
+        var merged = true
+        while merged {
+            merged = false
+            outer: for i in clusters.indices {
+                for j in clusters.indices where j > i {
+                    if FaceSearch.cosine(clusters[i].centroid,
+                                         clusters[j].centroid) >= 0.45 {
+                        clusters[i].members += clusters[j].members
+                        clusters[i].itemIDs.formUnion(clusters[j].itemIDs)
+                        clusters[i].centroid = FaceSearch.average(clusters[i].members)
+                        clusters.remove(at: j)
+                        merged = true
+                        break outer
+                    }
+                }
+            }
+        }
+        clusters.sort { $0.photoCount > $1.photoCount }
+        for i in clusters.indices { clusters[i].label = "Person \(i + 1)" }
+        return clusters
+    }
+}
+
+// MARK: - Invisible background indexing
+//
+// Starts at import (in-memory image handed over, no re-decode) and
+// resumes on unlock for anything pending. Faces first, labels in
+// the same pass, 2 items in parallel off the main actor (CoreML
+// computeUnits=.all -> Neural Engine), recent first. Results apply
+// one by one so counts/results update progressively; search and UI
+// never wait, and no progress UI exists outside Storage diagnostics.
+// Identical photos (content hash) copy a finished index instantly.
+// Failures leave indexVersion unset and retry on the next unlock —
+// never permanently "checked" with a silent 0.
+@MainActor
+final class BackgroundIndexer {
+    static let shared = BackgroundIndexer()
+    static let currentVersion = 3
+    private var running = false
+    private var queuedImages: [UUID: [UIImage]] = [:]
+
+    func enqueue(itemID: UUID, images: [UIImage]) {
+        queuedImages[itemID] = images
+    }
+
+    func kick(store: VaultStore) {
+        guard !running else { return }
+        let pending = store.items
+            .filter { $0.indexVersion != Self.currentVersion }
+            .sorted { $0.createdAt > $1.createdAt }
+        guard !pending.isEmpty else { return }
+        running = true
+        Task { [weak self] in
+            await self?.run(store: store, pending: pending)
+            self?.running = false
+            // Imports that landed during the run get picked up now.
+            if store.items.contains(where: {
+                $0.indexVersion != Self.currentVersion
+            }) { self?.kick(store: store) }
+        }
+    }
+
+    private func run(store: VaultStore, pending: [VaultItem]) async {
+        var index = 0
+        while index < pending.count {
+            let batch = Array(pending[index..<min(index + 2, pending.count)])
+            index += batch.count
+            await withTaskGroup(of: Void.self) { group in
+                for item in batch {
+                    group.addTask { [weak self] in
+                        await self?.indexOne(store: store, item: item)
+                    }
+                }
+            }
+        }
+    }
+
+    private func indexOne(store: VaultStore, item: VaultItem) async {
+        let start = Date()
+        // Hash dedupe: copy a finished twin's index, ~0 ms.
+        if let hash = item.contentHash,
+           let twin = store.items.first(where: {
+               $0.id != item.id && $0.contentHash == hash
+                   && $0.indexVersion == Self.currentVersion
+           }) {
+            store.applyIndex(id: item.id, embeddings: twin.faceEmbeddings,
+                             labels: twin.semanticLabels ?? [],
+                             ocr: twin.ocrText, ms: 0)
+            return
+        }
+        let images: [UIImage]
+        if let queued = queuedImages.removeValue(forKey: item.id) {
+            images = queued
+        } else if let rebuilt = await rebuildImages(store: store, item: item) {
+            images = rebuilt
+        } else { return }  // unreadable now; retry next unlock
+        let result = await Task.detached(priority: .background) {
+            () -> (embeddings: [[Float]], labels: [SemanticLabel],
+                   ocr: String?)? in
+            var embeddings: [[Float]] = []
+            var semantic: [SemanticIndexer.Result] = []
+            for image in images.prefix(6) {
+                guard let faces = FaceSearch.embeddingsResult(in: image)
+                else { return nil }  // failure: retry, never mark done
+                embeddings += faces
+                semantic.append(SemanticIndexer.index(
+                    image.resized(maxEdge: 1024)))
+            }
+            let merged = SemanticIndexer.merge(semantic)
+            return (embeddings, merged.labels, merged.ocrText)
+        }.value
+        guard let result else { return }
+        store.applyIndex(id: item.id, embeddings: result.embeddings,
+                         labels: result.labels, ocr: result.ocr,
+                         ms: Date().timeIntervalSince(start) * 1000)
+    }
+
+    /// Rebuild an indexable image from the sealed archive (older
+    /// items / retry after relaunch): stitch tiles, or storyboard.
+    private func rebuildImages(store: VaultStore,
+                               item: VaultItem) async -> [UIImage]? {
+        if item.kind == .video {
+            let frames = item.storyboardFiles.compactMap {
+                (try? store.readChunk($0)).flatMap { UIImage(data: $0) }
+            }
+            return frames.isEmpty ? nil : frames
+        }
+        var tiles: [(TileRef, UIImage)] = []
+        for tile in item.tiles {
+            guard let data = try? store.readChunk(tile.file,
+                                                  expectedSHA256: tile.sha256),
+                  let image = UIImage(data: data) else { return nil }
+            tiles.append((tile, image))
+        }
+        guard !tiles.isEmpty else { return nil }
+        let size = CGSize(width: item.width, height: item.height)
+        let stitched = UIGraphicsImageRenderer(size: size).image { _ in
+            for (tile, image) in tiles {
+                image.draw(at: CGPoint(x: tile.col * item.tileSize,
+                                       y: tile.row * item.tileSize))
+            }
+        }
+        return [stitched.resized(maxEdge: 1536)]
     }
 }

@@ -45,6 +45,13 @@ struct VaultItem: Codable, Identifiable, Hashable {
     var semanticLabels: [SemanticLabel]?
     /// OCR text found at import (screenshots/documents; nil = older item).
     var ocrText: String?
+    /// SHA-256 of source bytes: identical photos copy the index.
+    var contentHash: String?
+    /// Index pipeline version; nil/older = background (re)index pending.
+    /// A failed/0-face attempt never sets this, so it retries on unlock.
+    var indexVersion: Int?
+    /// Last indexing time for this item (Storage diagnostics only).
+    var indexMs: Double?
 }
 
 /// A person the user saved by name (Naveen, Vinu…): face embedding +
@@ -54,7 +61,10 @@ struct NamedPerson: Codable, Identifiable, Hashable {
     var id: UUID
     var name: String
     var embedding: [Float]
+    /// Every enrollment/member embedding; matching uses the closest.
+    var memberEmbeddings: [[Float]]?
     var faceThumbFile: String?
+    var allEmbeddings: [[Float]] { memberEmbeddings ?? [embedding] }
 }
 
 struct VaultManifest: Codable {
@@ -63,6 +73,8 @@ struct VaultManifest: Codable {
     /// Enrolled "me" face embedding (optional: older manifests decode).
     /// Lives only inside this encrypted manifest, on this device.
     var selfEmbedding: [Float]?
+    /// Multiple Me enrollments (camera + uploads); closest wins.
+    var selfEmbeddings: [[Float]]?
     /// Saved named people (optional: older manifests decode).
     var people: [NamedPerson]?
 }
@@ -82,6 +94,7 @@ final class VaultStore: ObservableObject {
     @Published private(set) var items: [VaultItem] = []
     /// "Me" embedding for photos-of-me / my-birthday search.
     @Published private(set) var selfEmbedding: [Float]?
+    @Published private(set) var selfEmbeddings: [[Float]] = []
     @Published private(set) var people: [NamedPerson] = []
     @Published var lastError: String?
 
@@ -114,6 +127,8 @@ final class VaultStore: ObservableObject {
             }
             items = manifest.items.sorted { $0.createdAt > $1.createdAt }
             selfEmbedding = manifest.selfEmbedding
+            selfEmbeddings = manifest.selfEmbeddings
+                ?? manifest.selfEmbedding.map { [$0] } ?? []
             people = manifest.people ?? []
         } catch {
             lastError = error.localizedDescription
@@ -123,6 +138,7 @@ final class VaultStore: ObservableObject {
     func save() {
         do {
             let manifest = VaultManifest(items: items, selfEmbedding: selfEmbedding,
+                                         selfEmbeddings: selfEmbeddings,
                                          people: people)
             let plain = try JSONEncoder().encode(manifest)
             try writeProtected(try CryptoBox.seal(plain), to: manifestURL)
@@ -132,7 +148,33 @@ final class VaultStore: ObservableObject {
     }
 
     func setSelfEmbedding(_ embedding: [Float]?) {
-        selfEmbedding = embedding
+        if let embedding {
+            // Keep up to 5 distinct enrollments; closest one matches.
+            if !selfEmbeddings.contains(where: {
+                FaceSearch.cosine($0, embedding) > 0.95
+            }) {
+                selfEmbeddings.append(embedding)
+                if selfEmbeddings.count > 5 { selfEmbeddings.removeFirst() }
+            }
+            selfEmbedding = FaceSearch.average(selfEmbeddings)
+        } else {
+            selfEmbedding = nil
+            selfEmbeddings = []
+        }
+        save()
+    }
+
+    /// Confirm "is this you?": adopt a whole cluster as Me.
+    func adoptClusterAsMe(_ cluster: FaceCluster) {
+        for member in cluster.members.prefix(5) {
+            if !selfEmbeddings.contains(where: {
+                FaceSearch.cosine($0, member) > 0.95
+            }) { selfEmbeddings.append(member) }
+        }
+        if selfEmbeddings.count > 8 {
+            selfEmbeddings = Array(selfEmbeddings.suffix(8))
+        }
+        selfEmbedding = FaceSearch.average(selfEmbeddings)
         save()
     }
 
@@ -140,6 +182,18 @@ final class VaultStore: ObservableObject {
 
     @discardableResult
     func addPerson(name: String, embedding: [Float], faceJPEG: Data?) -> NamedPerson {
+        // Naming a cluster/photo that matches a saved person merges
+        // into them instead of creating a duplicate.
+        if let i = people.firstIndex(where: {
+            $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+                || FaceSearch.cosine($0.embedding, embedding) >= FaceSearch.matchThreshold
+        }) {
+            people[i].memberEmbeddings =
+                Array((people[i].allEmbeddings + [embedding]).suffix(8))
+            people[i].embedding = FaceSearch.average(people[i].allEmbeddings)
+            save()
+            return people[i]
+        }
         var thumb: String?
         if let faceJPEG, let stored = try? storeChunk(faceJPEG) { thumb = stored.file }
         let person = NamedPerson(id: UUID(), name: name, embedding: embedding,
@@ -176,6 +230,37 @@ final class VaultStore: ObservableObject {
 
     func faceThumbData(_ person: NamedPerson) -> Data? {
         person.faceThumbFile.flatMap { try? readChunk($0) }
+    }
+
+    /// Apply one finished background-index result; published items
+    /// update counts/results progressively. Never called for failures.
+    func applyIndex(id: UUID, embeddings: [[Float]],
+                    labels: [SemanticLabel], ocr: String?, ms: Double) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].faceEmbeddings = embeddings
+        items[i].semanticLabels = labels
+        items[i].ocrText = ocr
+        items[i].indexMs = ms
+        items[i].indexVersion = BackgroundIndexer.currentVersion
+        save()
+    }
+
+    /// Remove-wrong-face: drop this item's embeddings matching a
+    /// cluster/person centroid. Index stays current (not re-added).
+    func removeFaces(itemID: UUID, matching centroid: [Float]) {
+        guard let i = items.firstIndex(where: { $0.id == itemID }) else { return }
+        items[i].faceEmbeddings.removeAll {
+            FaceSearch.cosine($0, centroid) >= FaceSearch.matchThreshold
+        }
+        save()
+    }
+
+    func mergeIntoPerson(_ person: NamedPerson, embedding: [Float]) {
+        guard let i = people.firstIndex(where: { $0.id == person.id }) else { return }
+        people[i].memberEmbeddings =
+            Array((people[i].allEmbeddings + [embedding]).suffix(8))
+        people[i].embedding = FaceSearch.average(people[i].allEmbeddings)
+        save()
     }
 
     func add(_ item: VaultItem) {

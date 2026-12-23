@@ -28,6 +28,12 @@ struct VaultView: View {
     /// Saved people selected in the right bar (intersection search).
     @State private var selectedPeople: Set<UUID> = []
     @State private var selectedMe = false
+    /// Unknown face clusters selected (intersection, like people).
+    @State private var selectedClusters: Set<String> = []
+    @State private var namingCluster: FaceCluster?
+    @State private var pendingMeCluster: FaceCluster?
+    @State private var clusterNameDraft = ""
+    @State private var openedItem: VaultItem?
     /// New person awaiting a name (face crop + embedding from photo).
     @State private var pendingFace: PendingFace?
     @State private var newPersonName = ""
@@ -73,7 +79,6 @@ struct VaultView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        if importer.isImporting { importBanner }
                         tabBar(bottomInset: geo.safeAreaInsets.bottom)
                     }
                 }
@@ -81,7 +86,11 @@ struct VaultView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .environmentObject(reveals)
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear { if !seenTutorial { showTutorial = true } }
+            .onAppear {
+                if !seenTutorial { showTutorial = true }
+                // Invisible: resume any pending indexing on unlock.
+                BackgroundIndexer.shared.kick(store: store)
+            }
             .sheet(isPresented: $showTutorial) {
                 TutorialView {
                     seenTutorial = true
@@ -122,8 +131,21 @@ struct VaultView: View {
                     Button {
                         let name = newPersonName.trimmingCharacters(in: .whitespaces)
                         guard !name.isEmpty else { return }
+                        // Uploading a named photo names its whole
+                        // cluster; matching a saved person merges.
+                        let cluster = clusters().max {
+                            FaceSearch.cosine(pending.embedding, $0.centroid)
+                                < FaceSearch.cosine(pending.embedding, $1.centroid)
+                        }
+                        let embedding = cluster.flatMap {
+                            FaceSearch.cosine(pending.embedding, $0.centroid)
+                                >= FaceSearch.matchThreshold
+                                ? FaceSearch.average($0.members
+                                                     + [pending.embedding])
+                                : nil
+                        } ?? pending.embedding
                         let person = store.addPerson(
-                            name: name, embedding: pending.embedding,
+                            name: name, embedding: embedding,
                             faceJPEG: pending.crop.jpegData(compressionQuality: 0.8))
                         selectedPeople.insert(person.id)
                         newPersonName = ""
@@ -147,6 +169,41 @@ struct VaultView: View {
                     renaming = nil
                 }
                 Button("Cancel", role: .cancel) { renaming = nil }
+            }
+            .alert("Name this person", isPresented: Binding(
+                get: { namingCluster != nil },
+                set: { if !$0 { namingCluster = nil } })) {
+                TextField("Name — Naveen, Vinu…", text: $clusterNameDraft)
+                Button("Save") {
+                    if let cluster = namingCluster,
+                       !clusterNameDraft.trimmingCharacters(in: .whitespaces).isEmpty {
+                        let person = store.addPerson(
+                            name: clusterNameDraft
+                                .trimmingCharacters(in: .whitespaces),
+                            embedding: cluster.centroid, faceJPEG: nil)
+                        selectedClusters.remove(cluster.id)
+                        selectedPeople.insert(person.id)
+                    if submittedQuery == nil { submit("photos") }
+                    }
+                    namingCluster = nil
+                    clusterNameDraft = ""
+                }
+                Button("Cancel", role: .cancel) { namingCluster = nil }
+            }
+            .alert("Is this you?", isPresented: Binding(
+                get: { pendingMeCluster != nil },
+                set: { if !$0 { pendingMeCluster = nil } })) {
+                Button("Yes, that's me") {
+                    if let cluster = pendingMeCluster {
+                        store.adoptClusterAsMe(cluster)
+                    }
+                    pendingMeCluster = nil
+                }
+                Button("No", role: .cancel) { pendingMeCluster = nil }
+            } message: {
+                Text(pendingMeCluster.map {
+                    "\($0.label) · \($0.photoCount) photos look like you."
+                } ?? "")
             }
             .onChange(of: picked) { _, newValue in
                 guard !newValue.isEmpty else { return }
@@ -172,7 +229,7 @@ struct VaultView: View {
             } message: {
                 Text(store.lastError ?? "")
             }
-            .navigationDestination(for: VaultItem.self) { item in
+            .navigationDestination(item: $openedItem) { item in
                 if item.kind == .photo {
                     PhotoDetailView(item: item)
                 } else {
@@ -265,8 +322,12 @@ struct VaultView: View {
             if submittedQuery != nil || !queryText.isEmpty {
                 Button {
                     queryText = ""
-                    submittedQuery = nil
-                    reveals.clearAll()
+                        submittedQuery = nil
+                        selectedPeople = []
+                        selectedClusters = []
+                        selectedMe = false
+                        personQuery = nil
+                        reveals.clearAll()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 20))
@@ -288,7 +349,7 @@ struct VaultView: View {
 
     private func submit(_ query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        if trimmed.isEmpty { submit("everything"); return }
         if trimmed != submittedQuery { reveals.clearAll() }
         queryText = trimmed
         submittedQuery = trimmed
@@ -335,6 +396,13 @@ struct VaultView: View {
     // filter queries keep newest-first order. Kept out of the
     // ViewBuilder: control flow + one long chain timed out the
     // type checker.
+    /// Unknown-person clusters from the index (named faces excluded).
+    private func clusters() -> [FaceCluster] {
+        var known = store.people.flatMap(\.allEmbeddings)
+        known += store.selfEmbeddings
+        return FaceClusters.compute(items: store.items, known: known)
+    }
+
     private func computeResults(parsed: ParsedQuery,
                                 chosen: [NamedPerson]) -> [VaultItem] {
         var filtered: [VaultItem] = store.items.filter(parsed.matches)
@@ -346,13 +414,16 @@ struct VaultView: View {
         // Intersection: photo must contain EVERY selected person.
         for person in chosen {
             filtered = filtered.filter {
-                FaceSearch.matches(item: $0, query: [person.embedding])
+                FaceSearch.matches(item: $0, query: person.allEmbeddings)
             }
         }
-        if selectedMe, let me = store.selfEmbedding {
+        if selectedMe, !store.selfEmbeddings.isEmpty {
             filtered = filtered.filter {
-                FaceSearch.matches(item: $0, query: [me])
+                FaceSearch.matches(item: $0, query: store.selfEmbeddings)
             }
+        }
+        for cluster in clusters() where selectedClusters.contains(cluster.id) {
+            filtered = filtered.filter { cluster.matches($0) }
         }
         let scored: [(item: VaultItem, score: Float)] = filtered.map {
             (item: $0, score: parsed.score($0))
@@ -394,16 +465,52 @@ struct VaultView: View {
                 SectionHeader(title: peopleSummary(chosen: chosen,
                                                    count: results.count)
                                   ?? "Found",
-                              detail: peopleSummary(chosen: chosen,
-                                                    count: results.count) == nil
-                                  ? "\(results.count) of \(store.items.count)" : nil)
+                              detail: "\(store.items.count) in vault · searching all")
                 if results.isEmpty {
-                    Text("No matches.")
+                    closestMatches(chosen: chosen)
+                    Text("No matches above the threshold.")
                         .font(Theme.italic(19))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     gallery(items: results)
+                }
+            }
+        }
+    }
+
+    /// Ranked closest faces when nothing passes the threshold —
+    /// never a silent 0. Scores shown so weak matches are honest.
+    @ViewBuilder
+    private func closestMatches(chosen: [NamedPerson]) -> some View {
+        let query: [[Float]] = (personQuery ?? [])
+            + chosen.flatMap(\.allEmbeddings)
+            + (selectedMe ? store.selfEmbeddings : [])
+            + clusters().filter { selectedClusters.contains($0.id) }
+                .map(\.centroid)
+        if !query.isEmpty {
+            let ranked = store.items
+                .map { (item: $0, score: FaceSearch.bestScore(item: $0, query: query)) }
+                .filter { $0.score > 0.05 }
+                .sorted { $0.score > $1.score }
+                .prefix(6)
+            if !ranked.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionHeader(title: "Closest matches",
+                                  detail: "below threshold")
+                    ForEach(Array(ranked), id: \.item.id) { entry in
+                        HStack {
+                            Text(entry.item.createdAt.formatted(
+                                date: .abbreviated, time: .omitted))
+                                .font(Theme.ui(14))
+                                .foregroundStyle(Theme.textPrimary)
+                            Spacer()
+                            Text(String(format: "%.3f", entry.score))
+                                .font(Theme.ui(14))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                    gallery(items: ranked.map(\.item))
                 }
             }
         }
@@ -450,7 +557,7 @@ struct VaultView: View {
         return VStack(alignment: .leading, spacing: 24) {
             // Honest by design: results are frosted thumbnails. No archive
             // tile is decoded until the user draws on a photo to reveal.
-            Text("Blurred · tap, then scratch")
+            Text("Blurred · scratch here, or tap to open")
                 .font(Theme.italic(16)).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(keys, id: \.self) { key in
@@ -462,10 +569,21 @@ struct VaultView: View {
                                              count: 3),
                               spacing: 3) {
                         ForEach(group) { item in
-                            NavigationLink(value: item) {
-                                ThumbView(item: item)
-                            }
-                            .buttonStyle(PressableStyle())
+                            ThumbView(item: item) { openedItem = item }
+                                .contextMenu {
+                                    ForEach(clusters().filter {
+                                        selectedClusters.contains($0.id)
+                                    }) { cluster in
+                                        Button(role: .destructive) {
+                                            store.removeFaces(
+                                                itemID: item.id,
+                                                matching: cluster.centroid)
+                                    } label: {
+                                            Label("Not \(cluster.label) here",
+                                                  systemImage: "person.slash")
+                                        }
+                                    }
+                                }
                         }
                     }
                 }
@@ -534,8 +652,9 @@ struct VaultView: View {
         // Prompt inline to upload/take a photo first.
         if wantsMe || parsed.chips.contains(where: { $0.hasPrefix("Birthday") || $0 == "My birthday" }) {
             _ = consume(["me", "myself"])
-            if let me = store.selfEmbedding {
-                predicates.append { FaceSearch.matches(item: $0, query: [me]) }
+            if !store.selfEmbeddings.isEmpty {
+                let mine = store.selfEmbeddings
+                predicates.append { FaceSearch.matches(item: $0, query: mine) }
                 parsed.chips.append("Me")
             } else {
                 parsed.needsSelf = true
@@ -580,8 +699,8 @@ struct VaultView: View {
                 .filter { !$0.isEmpty }
             if !nameWords.isEmpty, nameWords.allSatisfy({ wordSet.contains($0) }) {
                 consumed.formUnion(nameWords)
-                let embedding = person.embedding
-                predicates.append { FaceSearch.matches(item: $0, query: [embedding]) }
+                let embeddings = person.allEmbeddings
+                predicates.append { FaceSearch.matches(item: $0, query: embeddings) }
                 parsed.chips.append(person.name)
             }
         }
@@ -626,6 +745,8 @@ struct VaultView: View {
                 SectionHeader(title: "About you")
                 selfSetting
                 birthdaySetting
+                SectionHeader(title: "Index")
+                diagnostics
                 SectionHeader(title: "Security")
                 VStack(spacing: 0) {
                     infoRow(icon: "lock.fill", title: "Biometric lock",
@@ -648,6 +769,41 @@ struct VaultView: View {
             .padding(.bottom, 16)
         }
         .scrollContentBackground(.hidden)
+    }
+
+    /// Diagnostics live here only — indexing is otherwise invisible.
+    private var diagnostics: some View {
+        let indexed = store.items.filter {
+            $0.indexVersion == BackgroundIndexer.currentVersion
+        }
+        let faces = store.items.reduce(0) { $0 + $1.faceEmbeddings.count }
+        let times = indexed.compactMap(\.indexMs).filter { $0 > 0 }.sorted()
+        let median = times.isEmpty ? nil : times[times.count / 2]
+        let meEmbeddings = store.selfEmbeddings
+        let nearestMe: Float? = meEmbeddings.isEmpty ? nil
+            : store.items.map { FaceSearch.bestScore(item: $0, query: meEmbeddings) }
+                .max()
+        return VStack(spacing: 0) {
+            statRow("Face model", "SFace · 128-d · on-device")
+            Divider().overlay(Theme.surfaceStroke)
+            statRow("Match threshold",
+                    String(format: "cosine ≥ %.3f", FaceSearch.matchThreshold))
+            Divider().overlay(Theme.surfaceStroke)
+            statRow("Faces found", "\(faces)")
+            Divider().overlay(Theme.surfaceStroke)
+            statRow("Indexed", "\(indexed.count) of \(store.items.count)")
+            Divider().overlay(Theme.surfaceStroke)
+            statRow("Index time / photo",
+                    median.map { String(format: "%.0f ms median", $0) } ?? "—")
+            Divider().overlay(Theme.surfaceStroke)
+            statRow("Me", meEmbeddings.isEmpty
+                    ? "needs re-enroll"
+                    : nearestMe.map {
+                        String(format: "nearest %.3f · %d photo(s) enrolled",
+                               $0, meEmbeddings.count)
+                      } ?? "enrolled")
+        }
+        .vaultCard(padding: 16)
     }
 
     private var birthdaySetting: some View {
@@ -898,6 +1054,17 @@ struct VaultView: View {
             } else { store.lastError = "No face found in that photo." }
         case .me:
             store.setSelfEmbedding(first)
+            if let hint = FaceSearch.enrollmentHint(in: image) {
+                store.lastError = hint
+            }
+            // Cluster-first: if an unknown cluster is close, ask
+            // "is this you?" instead of silently matching nothing.
+            if let nearest = clusters().max(by: {
+                FaceSearch.cosine(first, $0.centroid)
+                    < FaceSearch.cosine(first, $1.centroid)
+            }), FaceSearch.cosine(first, nearest.centroid) >= 0.20 {
+                pendingMeCluster = nearest
+            }
         case .person:
             personQuery = query
             if submittedQuery == nil { submit(queryText.isEmpty ? "photos" : queryText) }
@@ -1030,6 +1197,48 @@ struct VaultView: View {
                         } label: { Label("Remove", systemImage: "trash") }
                     }
                 }
+                ForEach(clusters()) { cluster in
+                    personChip(name: "\(cluster.label) · \(cluster.photoCount)",
+                               image: nil,
+                               selected: selectedClusters.contains(cluster.id)) {
+                        if selectedClusters.contains(cluster.id) {
+                            selectedClusters.remove(cluster.id)
+                        } else {
+                            selectedClusters.insert(cluster.id)
+                        if submittedQuery == nil { submit("photos") }
+                        }
+                    }
+                    .contextMenu {
+                        Button {
+                            clusterNameDraft = ""
+                            namingCluster = cluster
+                    } label: { Label("Name this person", systemImage: "pencil") }
+                        if !store.people.isEmpty {
+                            Menu("Merge into") {
+                                ForEach(store.people) { person in
+                                    Button(person.name) {
+                                        store.mergeIntoPerson(
+                                            person, embedding: cluster.centroid)
+                                        selectedClusters.remove(cluster.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Button { submit("everything") } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.grid.3x3")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("Show all · \(store.items.count) in vault")
+                            .font(Theme.ui(13))
+                    }
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12).frame(minHeight: 40)
+                    .background(Theme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.surfaceStroke, lineWidth: 0.5))
+                }
+                .buttonStyle(PressableStyle())
                 Button { showAddPerson = true } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
@@ -1078,6 +1287,8 @@ struct VaultView: View {
     /// Single tap = that person alone; multiple = photos with all.
     private func peopleSummary(chosen: [NamedPerson], count: Int) -> String? {
         let names = (selectedMe ? ["Me"] : []) + chosen.map(\.name)
+            + clusters().filter { selectedClusters.contains($0.id) }
+                .map(\.label)
         guard !names.isEmpty else { return nil }
         let joined = names.count == 1 ? names[0]
             : names.dropLast().joined(separator: ", ") + " and " + names.last!
@@ -1086,7 +1297,9 @@ struct VaultView: View {
 
     private func chipList(chosen: [NamedPerson], parsed: ParsedQuery) -> [String] {
         var seen = Set<String>()
-        return ((selectedMe ? ["Me"] : []) + chosen.map(\.name) + parsed.chips)
+        return ((selectedMe ? ["Me"] : []) + chosen.map(\.name)
+            + clusters().filter { selectedClusters.contains($0.id) }
+                .map(\.label) + parsed.chips)
             .filter { seen.insert($0).inserted }
     }
 
@@ -1111,7 +1324,12 @@ struct ThumbView: View {
     @EnvironmentObject private var store: VaultStore
     @EnvironmentObject private var reveals: RevealSession
     let item: VaultItem
+    var onOpen: () -> Void = {}
     @State private var image: UIImage?
+    @State private var lastPoint: CGPoint?
+    @State private var scratching = false
+    @State private var rejectedVertical = false
+    @State private var scratchPoint: CGPoint?
 
     private var aspect: CGFloat {
         guard item.height > 0 else { return 1 }
@@ -1151,7 +1369,7 @@ struct ThumbView: View {
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
                     .mask {
                         Canvas { context, canvasSize in
-                            let brush = canvasSize.width * 0.22
+                            let brush = canvasSize.width * RevealSession.brushFraction
                             for stroke in reveal.strokes where stroke.count > 1 {
                                 var path = Path()
                                 path.move(to: CGPoint(x: stroke[0].x * canvasSize.width,
@@ -1202,6 +1420,49 @@ struct ThumbView: View {
         .overlay(RoundedRectangle(cornerRadius: 6)
             .stroke(Theme.surfaceStroke, lineWidth: 0.5))
         .contentShape(RoundedRectangle(cornerRadius: 6))
+        // Tap opens full; drag scratches right here in the gallery.
+        // Simultaneous with scroll: a vertical-dominant drag scrolls
+        // the page instead of scratching.
+        .onTapGesture { if !scratching { onOpen() } }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { value in
+                    guard item.kind == .photo, !rejectedVertical else { return }
+                    let size = value.startLocation
+                    _ = size
+                    if lastPoint == nil {
+                        let t = value.translation
+                        if abs(t.height) > abs(t.width) * 1.5 {
+                            rejectedVertical = true
+                            return
+                        }
+                        scratching = true
+                    }
+                    // Normalized via tile frame stored in startLocation
+                    // space: use location / (location - translation +
+                    // start offset) is unavailable, so geometry below.
+                    scratchPoint = value.location
+                }
+                .onEnded { _ in
+                    lastPoint = nil
+                    rejectedVertical = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        scratching = false
+                    }
+                }
+        )
+        .background(GeometryReader { geo in
+            Color.clear.onChange(of: scratchPoint) { _, point in
+                guard scratching, let point, geo.size.width > 0 else { return }
+                let p = CGPoint(
+                    x: min(1, max(0, point.x / geo.size.width)),
+                    y: min(1, max(0, point.y / geo.size.height)))
+                reveals.scratch(item: item, store: store,
+                                from: lastPoint ?? p, to: p,
+                                newStroke: lastPoint == nil)
+                lastPoint = p
+            }
+        })
         .task {
             if let data = try? store.readChunk(item.thumbFile) {
                 image = UIImage(data: data)

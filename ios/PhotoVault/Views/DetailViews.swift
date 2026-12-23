@@ -27,6 +27,75 @@ final class RevealSession: ObservableObject {
         var bytes = 0
         /// Exact scratched-area fraction (stroke-mask coverage), 0...1.
         var coverage = 0.0
+        var coveredCells: Set<Int> = []
+    }
+    static let brushFraction: CGFloat = 0.20
+
+    /// Inline gallery scratch and full-viewer scratch are the same
+    /// strokes: dragging on a blurred tile decodes only tiles under
+    /// the brush and updates the exact % badge live; opening the
+    /// photo continues from exactly here (and vice versa).
+    func scratch(item: VaultItem, store: VaultStore,
+                 from a: CGPoint, to b: CGPoint, newStroke: Bool) {
+        var reveal = reveals[item.id] ?? Reveal()
+        if newStroke || reveal.strokes.isEmpty { reveal.strokes.append([b]) }
+        else { reveal.strokes[reveal.strokes.count - 1].append(b) }
+        Self.markSegment(item: item, from: a, to: b,
+                         cells: &reveal.coveredCells)
+        let gridH = max(1, Int((256.0 * Double(item.height)
+                                / Double(max(1, item.width))).rounded()))
+        reveal.coverage = Double(reveal.coveredCells.count)
+            / Double(256 * gridH)
+        let aspect = CGFloat(item.width) / max(1, CGFloat(item.height))
+        let rx = Self.brushFraction / 2
+        let ry = rx * aspect
+        for tile in item.tiles where reveal.tiles[tile] == nil {
+            let x0 = CGFloat(tile.col * item.tileSize) / CGFloat(item.width)
+            let x1 = CGFloat(min(item.width, (tile.col + 1) * item.tileSize))
+                / CGFloat(item.width)
+            let y0 = CGFloat(tile.row * item.tileSize) / CGFloat(item.height)
+            let y1 = CGFloat(min(item.height, (tile.row + 1) * item.tileSize))
+                / CGFloat(item.height)
+            guard b.x + rx >= x0, b.x - rx <= x1,
+                  b.y + ry >= y0, b.y - ry <= y1,
+                  let data = try? store.readChunk(tile.file,
+                                                  expectedSHA256: tile.sha256),
+                  let image = UIImage(data: data) else { continue }
+            reveal.tiles[tile] = image
+            reveal.bytes += data.count
+        }
+        reveals[item.id] = reveal.tiles.isEmpty ? nil : reveal
+    }
+
+    /// Exact coverage: mark 256-grid cells within the brush of a-b.
+    static func markSegment(item: VaultItem, from a: CGPoint,
+                            to b: CGPoint, cells: inout Set<Int>) {
+        let gridW = 256
+        let gridH = max(1, Int((256.0 * Double(item.height)
+                                / Double(max(1, item.width))).rounded()))
+        let aspect = CGFloat(item.width) / max(1, CGFloat(item.height))
+        let r = brushFraction / 2
+        let a2 = CGPoint(x: a.x, y: a.y / aspect)
+        let b2 = CGPoint(x: b.x, y: b.y / aspect)
+        let minGX = max(0, Int((min(a2.x, b2.x) - r) * CGFloat(gridW)))
+        let maxGX = min(gridW - 1, Int((max(a2.x, b2.x) + r) * CGFloat(gridW)))
+        let minGY = max(0, Int((min(a.y, b.y) - r * aspect) * CGFloat(gridH)))
+        let maxGY = min(gridH - 1, Int((max(a.y, b.y) + r * aspect) * CGFloat(gridH)))
+        guard minGX <= maxGX, minGY <= maxGY else { return }
+        let dx = b2.x - a2.x, dy = b2.y - a2.y
+        let len2 = dx * dx + dy * dy
+        for gy in minGY...maxGY {
+            for gx in minGX...maxGX {
+                let c = CGPoint(x: (CGFloat(gx) + 0.5) / CGFloat(gridW),
+                                y: (CGFloat(gy) + 0.5) / CGFloat(gridH) / aspect)
+                var t: CGFloat = 0
+                if len2 > 0 {
+                    t = min(1, max(0, ((c.x - a2.x) * dx + (c.y - a2.y) * dy) / len2))
+                }
+                let px = a2.x + t * dx - c.x, py = a2.y + t * dy - c.y
+                if px * px + py * py <= r * r { cells.insert(gy * gridW + gx) }
+            }
+        }
     }
     @Published private(set) var reveals: [UUID: Reveal] = [:]
 
@@ -155,8 +224,10 @@ struct PhotoDetailView: View {
                 strokes = saved.strokes
                 decodedTiles = saved.tiles
                 decodedBytes = saved.bytes
-                coveredCells = []
-                for stroke in saved.strokes { markStroke(stroke) }
+                coveredCells = saved.coveredCells
+                if coveredCells.isEmpty {
+                    for stroke in saved.strokes { markStroke(stroke) }
+                }
             }
         }
         .sheet(item: $shareItem) { item in
@@ -365,7 +436,9 @@ struct PhotoDetailView: View {
         reveals.store(RevealSession.Reveal(strokes: strokes,
                                            tiles: decodedTiles,
                                            bytes: decodedBytes,
-                                           coverage: revealedFraction), for: item)
+                                           coverage: revealedFraction,
+                                           coveredCells: coveredCells),
+                      for: item)
     }
 
     private func resetBlur() {

@@ -73,7 +73,6 @@ final class MediaImporter: ObservableObject {
         let thumbData = thumb.jpegData(compressionQuality: 0.7) ?? Data()
         let thumbStored = try store.storeChunk(thumbData)
 
-        let semantic = SemanticIndexer.index(capped.resized(maxEdge: 1024))
         let asset = Self.asset(for: picked)
         let item = VaultItem(
             id: UUID(), kind: .photo,
@@ -83,12 +82,15 @@ final class MediaImporter: ObservableObject {
             originalBytes: data.count, vaultBytes: vaultBytes,
             thumbFile: thumbStored.file,
             tiles: tiles, tileSize: tileSize,
-            faceEmbeddings: FaceSearch.embeddings(in: capped),
             assetIdentifier: picked.itemIdentifier,
             isScreenshot: asset?.mediaSubtypes.contains(.photoScreenshot),
-            semanticLabels: semantic.labels, ocrText: semantic.ocrText
+            contentHash: CryptoBox.sha256Hex(data)
         )
         store.add(item)
+        // Indexing is invisible background work: hand the in-memory
+        // image over (no re-decode) and return immediately.
+        BackgroundIndexer.shared.enqueue(itemID: item.id, images: [capped])
+        BackgroundIndexer.shared.kick(store: store)
     }
 
     /// Source asset metadata (creation date, screenshot subtype) for
@@ -143,8 +145,7 @@ final class MediaImporter: ObservableObject {
 
         // Storyboard: one frame per second (max 30), encrypted.
         var storyboard: [String] = []
-        var faceEmbeddings: [[Float]] = []
-        var semanticFrames: [SemanticIndexer.Result] = []
+        var frames: [UIImage] = []
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 320, height: 320)
@@ -156,11 +157,9 @@ final class MediaImporter: ObservableObject {
             if let jpeg = image.jpegData(compressionQuality: 0.6) {
                 storyboard.append(try store.storeChunk(jpeg).file)
             }
-            faceEmbeddings.append(contentsOf: FaceSearch.embeddings(in: image))
-            if semanticFrames.count < 6 { semanticFrames.append(SemanticIndexer.index(image)) }
+            if frames.count < 6 { frames.append(image) }
         }
 
-        let semantic = SemanticIndexer.merge(semanticFrames)
         let poster = storyboard.first ?? ""
         let item = VaultItem(
             id: UUID(), kind: .video,
@@ -172,11 +171,12 @@ final class MediaImporter: ObservableObject {
             mediaFile: mediaStored.file, mediaSHA256: mediaStored.sha256,
             proxyFile: proxyStored.file, storyboardFiles: storyboard,
             duration: duration,
-            faceEmbeddings: faceEmbeddings,
             assetIdentifier: picked.itemIdentifier,
-            semanticLabels: semantic.labels, ocrText: semantic.ocrText
+            contentHash: CryptoBox.sha256Hex(data)
         )
         store.add(item)
+        BackgroundIndexer.shared.enqueue(itemID: item.id, images: frames)
+        BackgroundIndexer.shared.kick(store: store)
     }
 
     private func export(_ asset: AVAsset, preset: String, to url: URL) async throws {

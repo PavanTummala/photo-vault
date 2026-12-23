@@ -20,9 +20,11 @@ faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 | Feature | How it works | Why it matters |
 |---|---|---|
 | One blob | Independently extractable chunks + manifest in a single file | Own, back up, and move your archive; one bad chunk never kills it |
-| Face search inside the blob | Face embeddings stored in the index; query matches the index only | Find every photo of a person without decoding anything |
+| Face search inside the blob | SFace 128-d embeddings (flip-augmented) in the index; query matches the index only; multiple enrollments per person, closest wins, cosine ≥ 0.32 | Find every photo of a person without decoding anything |
+| Clustering-first people | All faces cluster into unknown Person groups; naming a cluster — or uploading a named photo that falls into it — names the whole cluster; multi-face photos join several clusters, selecting two people intersects | People appear before you name them; "is this you?" confirms a cluster as Me |
+| Invisible indexing | Background at import + resume on unlock, faces first, parallel on Neural Engine, recent first, progressive counts, hash-dedupe copies indexes, failures retry (never silently "checked"); diagnostics only in Storage | Search is index-only milliseconds; indexing never blocks or nags |
 | Semantic search | Apple Vision scene/object labels + OCR text stored in the index at import; synonym expansion ("temple" → building/structure), ranked by confidence | Ask "golden temple" or "coffee" and find photos by content — no bundled model, app stays tiny |
-| Draw-to-reveal region | Gallery + photo open blurred; drawing a zigzag decodes only tiles under the stroke, with a live KB-decoded meter; reveals persist for the search session (gallery badge shows % revealed) | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
+| Draw-to-reveal region | Gallery + photo open blurred; scratch directly on a filtered tile or in the full viewer (same strokes both ways), only tiles under the stroke decode, exact % badge live; tap opens full, vertical drag scrolls | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
 | Video preview | 360p proxy + storyboard strip alongside the 1080p HEVC chunk | Scrub and watch before deciding to decode/send |
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
 | Verify before delete | SHA-256 + decode check on every chunk | Originals are deleted only after the vault copy is proven good |
@@ -74,11 +76,11 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A["Import"] --> B["Index faces + thumbs"]
+    A["Import"] --> B["Background index: faces, labels, clusters (invisible)"]
     B --> C["Compress to tiles / HEVC"]
     C --> D["Verify hashes + decode"]
     D --> E["Delete originals"]
-    F["Search by face"] --> G["Preview region or storyboard"]
+    F["Search by face / cluster / meaning"] --> G["Scratch tile or photo: only stroked tiles decode"]
     G --> H["Decode on share"]
     H --> I["Delete temp copy"]
 ```
@@ -90,9 +92,9 @@ stateDiagram-v2
     [*] --> Lock
     Lock --> Search: Face ID
     Search --> Results: type a query, filter chips
-    Search --> People: tab bar
+    Search --> Results: people + Person clusters below search bar
+    Results --> Results: scratch a blurred tile inline
     Results --> Preview: tap a photo (blurred)
-    People --> Preview: pick a match (blurred)
     Preview --> Preview: draw zigzag, tiles under stroke decode
     Preview --> Share: share revealed region or decode fully
     Share --> Results: temp deleted
@@ -309,3 +311,18 @@ and are downloaded separately, not redistributed here.
 
 
 **Named people:** save people by name (upload or camera); the right-side face bar multi-selects them, and search returns the intersection — “me and Naveen” means photos containing both.
+
+### Face model choice (evaluated 2026-12-23)
+
+SFace (MobileFaceNet, OpenCV Zoo, Apache-2.0, 128-d, LFW 99.40) stays
+for now. EdgeFace-XS (1.77M params, 512-d, LFW 99.73, CP-LFW 91.58)
+is stronger on paper and would fit int8 in ~2 MB, but its weights
+licence is ambiguous (BSD-3-Clause repo vs CC BY-NC-SA model card),
+conversion needs torch/timm in the build, and its cosine threshold
+needs calibration on real photos. AdaFace IR-18/50 is MIT but far
+larger. Until EdgeFace licence + conversion are proven, recall is
+maximized around SFace: 5-point alignment, flip-augmented embeddings,
+multiple enrollments per person (closest wins), cosine ≥ 0.32,
+clustering-first rescue with "is this you?" confirmation, and ranked
+closest matches instead of a silent 0. Web uses YuNet+SFace ONNX so
+both platforms share one embedding space.
