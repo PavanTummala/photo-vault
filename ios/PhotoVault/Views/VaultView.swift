@@ -331,14 +331,12 @@ struct VaultView: View {
 
     // MARK: - Results (only after a filter)
 
-    @ViewBuilder
-    private func resultsSection(for query: String) -> some View {
-        let parsed = parse(query)
-        // Semantic queries rank by Vision-label confidence; plain
-        // filter queries keep newest-first order.
-        let chosen: [NamedPerson] = store.people.filter {
-            selectedPeople.contains($0.id)
-        }
+    // Semantic queries rank by Vision-label confidence; plain
+    // filter queries keep newest-first order. Kept out of the
+    // ViewBuilder: control flow + one long chain timed out the
+    // type checker.
+    private func computeResults(parsed: ParsedQuery,
+                                chosen: [NamedPerson]) -> [VaultItem] {
         var filtered: [VaultItem] = store.items.filter(parsed.matches)
         if let personQuery {
             filtered = filtered.filter {
@@ -359,10 +357,19 @@ struct VaultView: View {
         let scored: [(item: VaultItem, score: Float)] = filtered.map {
             (item: $0, score: parsed.score($0))
         }
-        let results: [VaultItem] = scored.sorted { a, b in
+        return scored.sorted { a, b in
             if a.score != b.score { return a.score > b.score }
             return a.item.createdAt > b.item.createdAt
         }.map(\.item)
+    }
+
+    @ViewBuilder
+    private func resultsSection(for query: String) -> some View {
+        let parsed = parse(query)
+        let chosen: [NamedPerson] = store.people.filter {
+            selectedPeople.contains($0.id)
+        }
+        let results = computeResults(parsed: parsed, chosen: chosen)
         VStack(alignment: .leading, spacing: 16) {
             if !parsed.chips.isEmpty || !chosen.isEmpty || selectedMe {
                 ScrollView(.horizontal, showsIndicators: false) {
