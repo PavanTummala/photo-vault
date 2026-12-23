@@ -1,6 +1,7 @@
 import Photos
 import PhotosUI
 import SwiftUI
+import UIKit
 
 /// Search-first, text-first: the home screen is a question, not a
 /// gallery. You say what you want ("show all images on my birthday"),
