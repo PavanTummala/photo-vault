@@ -7,10 +7,12 @@ how you can verify it yourself.
 
 ## App size & supply chain
 
-- **Very small by design (< 15 MB target):** existing Apple frameworks
-  only (Vision/Speech/AVFoundation/CryptoKit), **no bundled ML models**,
-  no third-party code or SDKs. The only bundled assets are the OFL
-  fonts (~1.9 MB, checksum-pinned fetch script) and the icon. A smaller
+- **Very small by design (~12 MB):** existing Apple frameworks
+  (Vision/Speech/AVFoundation/CryptoKit) plus one tiny bundled ML
+  model: SFace face embeddings (~9.4 MB int8 CoreML, OpenCV Zoo,
+  Apache-2.0, checksum-pinned fetch + conversion script). No
+  third-party code or SDKs. Other bundled assets are the OFL fonts
+  (~1.9 MB, checksum-pinned fetch script) and the icon. A smaller
   app is a smaller attack surface: nothing to phone home, nothing to
   hijack, no dependency to compromise.
 - **Decoding is explicit:** gallery thumbnails render blurred and a
@@ -28,7 +30,14 @@ how you can verify it yourself.
   upstream. The single non-Apple asset is typography: the Italiana and
   Cormorant Garamond fonts, bundled as data files under the SIL Open
   Font License 1.1 (licenses in `ios/PhotoVault/Resources/Fonts/`).
-  Fonts are not executable code, are parsed only by Apple's text stack,
+  The SFace model is data (weights), not executable code; it is
+  fetched at build time from a pinned OpenCV Zoo URL, SHA-256
+  verified, converted ONNX -> int8 CoreML by `ios/convert_sface.py`,
+  and runs only on-device. A face uploaded/taken for search is
+  ephemeral — embedding in memory only, discarded on clear/lock;
+  only explicit Add person / Save stores name + embedding + face
+  crop, inside the encrypted manifest. Fonts are not executable
+  code, are parsed only by Apple's text stack,
   and are never fetched at runtime — the app has no network code with
   which to fetch anything. The font binaries are not stored in git; an
   Xcode Run Script build phase (and `ios/fetch-fonts.sh`) downloads them

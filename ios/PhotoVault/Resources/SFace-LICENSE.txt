@@ -1,0 +1,8 @@
+SFace face recognition model (MobileFaceNet)
+Source: OpenCV Zoo, models/face_recognition_sface
+  face_recognition_sface_2021dec.onnx
+  SHA-256 0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
+Converted at build time to int8 CoreML by ios/convert_sface.py.
+License: Apache License 2.0 — "All files in this directory are
+licensed under Apache 2.0 License." (OpenCV Zoo SFace directory)
+Full text: https://www.apache.org/licenses/LICENSE-2.0

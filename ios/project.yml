@@ -31,6 +31,14 @@ targets:
           - ${SRCROOT}/PhotoVault/Resources/Fonts/CormorantGaramond.ttf
           - ${SRCROOT}/PhotoVault/Resources/Fonts/CormorantGaramond-Italic.ttf
         basedOnDependencyAnalysis: false
+      - name: Fetch SFace model (build-time only, SHA-256 verified)
+        script: sh "${SRCROOT}/fetch-model.sh"
+        inputFiles:
+          - ${SRCROOT}/fetch-model.sh
+          - ${SRCROOT}/convert_sface.py
+        outputFiles:
+          - ${SRCROOT}/PhotoVault/Resources/SFace.mlpackage
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pavantummala.photovault

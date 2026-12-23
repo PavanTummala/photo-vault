@@ -157,14 +157,17 @@ iPhone width (375pt) or the largest Dynamic Type size:
 
 ## App-size budget — very small, on purpose
 
-Target: **< 15 MB** installed. The app must never become the storage
+Target: **~12 MB** installed. The app must never become the storage
 problem it solves.
 
-- **Existing Apple frameworks only:** SwiftUI, Vision (faces/OCR/labels),
-  Speech, AVFoundation, CryptoKit, PhotoKit. No bundled ML models —
-  Apple's on-device models are already on the phone and cost 0 MB.
-- **Only bundled assets are the two OFL font families** (~1.9 MB total:
-  Italiana 32 KB, Cormorant Garamond ~1.9 MB) and the app icon.
+- **Apple frameworks + one tiny model:** SwiftUI, Vision
+  (detection/landmarks/OCR/labels — Vision has no public
+  face-identity API), Speech, AVFoundation, CryptoKit, PhotoKit,
+  plus SFace (MobileFaceNet, Apache-2.0) int8 CoreML ~9.4 MB for
+  true 128-d face embeddings. Justified: person search is core and
+  Vision feature prints match hair/light/background, not identity.
+- **Bundled assets:** SFace model (~9.4 MB), the two OFL font
+  families (~1.9 MB total), and the app icon.
 - No third-party code, no SDKs, no analytics, no network stack of our
   own. Swift source is a few thousand lines; the binary is mostly
   Apple's frameworks, which are shared system libraries, not app size.

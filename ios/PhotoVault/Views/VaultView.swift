@@ -20,7 +20,9 @@ struct VaultView: View {
     @State private var showCamera = false
     /// What the next picked/captured face photo is for.
     @State private var facePurpose: FacePurpose = .person
-    /// Person filter combined with the text query (upload or camera).
+    /// Ephemeral person filter (upload/camera): embedding in memory
+    /// only, never stored in the vault; discarded on clear/lock.
+    /// Only explicit Add person / Save persists name+embedding+crop.
     @State private var personQuery: [[Float]]?
     enum FacePurpose { case person, me, newPerson, replacePerson(UUID) }
     /// Saved people selected in the right bar (intersection search).
@@ -240,16 +242,17 @@ struct VaultView: View {
                 .focused($searchFocused)
                 .onSubmit { submit(queryText) }
             Menu {
-                Button { facePurpose = .person; showSearchPicker = true } label: {
-                    Label("Upload photo", systemImage: "person.crop.rectangle")
-                }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button { facePurpose = .person; showCamera = true } label: {
-                        Label("Take photo", systemImage: "camera")
+                // Search only, not stored. Saving a person lives
+                // under the People row as "Add person".
+                Section("Search only · not stored") {
+                    Button { facePurpose = .person; showSearchPicker = true } label: {
+                        Label("Find by photo", systemImage: "person.crop.rectangle")
                     }
-                }
-                Button { showAddPerson = true } label: {
-                    Label("Add person", systemImage: "person.badge.plus")
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { facePurpose = .person; showCamera = true } label: {
+                            Label("Find by camera", systemImage: "camera")
+                        }
+                    }
                 }
             } label: {
                 Image(systemName: "plus")
@@ -258,7 +261,7 @@ struct VaultView: View {
                     .frame(width: 36, height: 36)
                     .background(Theme.accent, in: Circle())
             }
-            .accessibilityLabel("Add a face to search")
+            .accessibilityLabel("Find by photo or camera. Search only, not stored")
             if submittedQuery != nil || !queryText.isEmpty {
                 Button {
                     queryText = ""
@@ -368,8 +371,12 @@ struct VaultView: View {
             } else if parsed.needsBirthday {
                 birthdayPrompt
             } else {
-                SectionHeader(title: "Found",
-                              detail: "\(results.count) of \(store.items.count)")
+                SectionHeader(title: peopleSummary(chosen: chosen,
+                                                   count: results.count)
+                                  ?? "Found",
+                              detail: peopleSummary(chosen: chosen,
+                                                    count: results.count) == nil
+                                  ? "\(results.count) of \(store.items.count)" : nil)
                 if results.isEmpty {
                     Text("No matches.")
                         .font(Theme.italic(19))
@@ -797,31 +804,31 @@ struct VaultView: View {
 
     // MARK: - Tab bar (Search · Add · Storage · Lock)
 
+    /// Minimal, perfectly aligned: four equal-width items, identical
+    /// icon/label baseline and height, flush to the bottom edge.
     private func tabBar(bottomInset: CGFloat) -> some View {
         HStack(spacing: 0) {
             tabButton(.search, "Search", "magnifyingglass")
             Button { showImporter = true } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.paper)
-                    .frame(width: 52, height: 52)
-                    .background(Theme.accent, in: Circle())
+                tabLabel("Add photos", "plus", selected: false)
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel("Add photos and films")
             .frame(maxWidth: .infinity)
             tabButton(.storage, "Storage", "internaldrive")
-            Button { lock.lock() } label: {
+            Button {
+                personQuery = nil  // ephemeral face: discarded on lock
+                lock.lock()
+            } label: {
                 tabLabel("Lock", "lock", selected: false)
             }
             .buttonStyle(PressableStyle())
             .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, max(6, bottomInset - 4))
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) { Hairline().opacity(0.6) }
+        .padding(.top, 6)
+        .padding(.bottom, max(4, bottomInset - 2))
+        .background(Theme.paper.opacity(0.92))
+        .overlay(alignment: .top) { Hairline().opacity(0.5) }
     }
 
     private func tabButton(_ target: Tab, _ title: String, _ icon: String) -> some View {
@@ -833,20 +840,24 @@ struct VaultView: View {
     }
 
     private func tabLabel(_ title: String, _ icon: String, selected: Bool) -> some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             Image(systemName: icon)
-                .font(.system(size: 21, weight: selected ? .semibold : .regular))
+                .font(.system(size: 20, weight: selected ? .semibold : .regular))
+                .frame(height: 24)
             Text(title)
                 .font(Theme.ui(10, weight: selected ? .semibold : .regular))
                 .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(height: 12)
         }
         .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
-        .frame(minHeight: 48)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(Rectangle())
     }
 
     /// One path for uploaded and camera face photos. Embeddings are
-    /// computed on-device; the photo itself is never stored.
+    /// computed on-device; the photo itself is never stored. Search
+    /// use (.person) is ephemeral; only .newPerson/.me/.replacePerson
+    /// persist, and only after the user's explicit Save.
     private func handleFacePhoto(_ image: UIImage) {
         let query = FaceSearch.embeddings(in: image)
         guard let first = query.first else {
@@ -1043,6 +1054,16 @@ struct VaultView: View {
         .accessibilityLabel("\(name)\(selected ? ", selected" : "")")
     }
 
+    /// "Naveen · 12 photos" / "Naveen and Vinu · 2 photos".
+    /// Single tap = that person alone; multiple = photos with all.
+    private func peopleSummary(chosen: [NamedPerson], count: Int) -> String? {
+        let names = (selectedMe ? ["Me"] : []) + chosen.map(\.name)
+        guard !names.isEmpty else { return nil }
+        let joined = names.count == 1 ? names[0]
+            : names.dropLast().joined(separator: ", ") + " and " + names.last!
+        return "\(joined) · \(count) photo\(count == 1 ? "" : "s")"
+    }
+
     private func chipList(chosen: [NamedPerson], parsed: ParsedQuery) -> [String] {
         var seen = Set<String>()
         return ((selectedMe ? ["Me"] : []) + chosen.map(\.name) + parsed.chips)
@@ -1176,7 +1197,7 @@ struct TutorialView: View {
     @State private var page = 0
 
     private let cards: [(icon: String, word: String, line: String)] = [
-        ("text.magnifyingglass", "Ask", "Type what you want.\n“photos of me”, “my birthday”…"),
+        ("text.magnifyingglass", "Ask", "Type what you want.\n+ finds by photo · search only, not stored."),
         ("scribble", "Scratch", "Results stay blurred.\nScratch a photo to reveal it."),
         ("square.and.arrow.up", "Share", "Share only what you revealed.\nThe rest stays sealed."),
     ]

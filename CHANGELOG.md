@@ -1,4 +1,17 @@
 # Changelog
+## 2026-12-23 (SFace face model + naming + tab bar)
+- Face identity now SFace (MobileFaceNet, OpenCV Zoo, Apache-2.0):
+  Vision detection+landmarks, 5-point alignment, int8 CoreML
+  (~9.4 MB) 128-d embeddings, cosine threshold 0.363. Model fetched
+  pinned + SHA-256 verified and converted at build time
+  (ios/fetch-model.sh); app ~12 MB. Old Vision feature-print
+  embeddings won't match — re-import to re-index faces.
+- Find by photo / Find by camera in search-bar + menu: search only,
+  not stored (ephemeral embedding, discarded on clear/lock). Saving
+  a person only via People row "Add person". Bottom tab "Add photos".
+- Wording: "Naveen · 12 photos" / "Naveen and Vinu · 2 photos".
+- Tab bar: four equal aligned items, minimal, flush bottom.
+
 - Named people: save Naveen/Vinu… by upload/camera (face embedding + encrypted face-crop), right-side scrollable circular people bar, multi-select + text names = intersection search (me AND Naveen). Rename/replace/remove via long-press.
 
 ## 2026-12-23 (person search + "me" enrollment)
