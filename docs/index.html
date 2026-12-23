@@ -182,10 +182,10 @@ $('rhead').textContent=(names.length?names.join(' and '):($('q').value.trim()||'
 $('grid').innerHTML=r.length?'':'<p class=empty>Nothing here yet.</p>';
 r.forEach(p=>$('grid').append(tile(p)))}}
 function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);view=sel.size?'results':'home';render()}
-const PLANE='<svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>';
+const SHARE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8.5 6.5M12 3l3.5 3.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
 const DL='<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
 function acts(p){const a=document.createElement('div');a.className='acts';
-a.innerHTML=`<button title="Share" aria-label="Share photo">${PLANE}</button><button title="Decode & download" aria-label="Download full photo">${DL}</button><span class="dim">${p.w||''}×${p.h||''}</span>`;
+a.innerHTML=`<button title="Share" aria-label="Share photo">${SHARE}</button><button title="Decode & download" aria-label="Download full photo">${DL}</button><span class="dim">${p.w||''}×${p.h||''}</span>`;
 a.children[0].onclick=()=>sharePhoto(p);a.children[1].onclick=()=>downloadPhoto(p);return a}
 function tile(p,full){const wrap=document.createElement('div');
 const d=document.createElement('div');d.className='tile';if(full)d.style.aspectRatio=(p.w||1)+'/'+(p.h||1);

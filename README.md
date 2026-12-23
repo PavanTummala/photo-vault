@@ -331,7 +331,7 @@ both platforms share one embedding space.
 
 Live: https://pavantummala.github.io/photo-vault/ · Face API: https://photo-vault-face.onrender.com (baked in as default, no paste needed)
 Static `docs/index.html` (mirrored in `web/`): per-visitor IndexedDB vault, add/compress
-(stored up to 2560px JPEG q92; paper-plane share + download icons under
+(stored up to 2560px JPEG q92; outline share + download icons under
 every photo export that full stored image, never the thumbnail),
 blurred scratch-to-reveal with exact %, clustering-first people,
 Add person names the whole matching cluster. Face embeddings come
