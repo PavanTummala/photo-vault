@@ -107,5 +107,28 @@ Store — Apple does not allow sideloading unsigned apps.
 - The vault file lives in the app's Application Support folder and
   is **separate from the iPhone vault**; moving a vault between
   devices is not built yet (the blob format is portable by design).
-- Not yet compiled on a real Mac by the maintainers — if Xcode
-  shows errors, open an issue with the exact message.
+- iOS Simulator compile is proven by GitHub Actions (run #15,
+  commit fa1d5d3, success). The Mac Catalyst build is not yet
+  compile-proven — use Codemagic below or Route A.
+
+## Route D — Codemagic cloud Mac builders (iOS + macOS proof)
+
+`codemagic.yaml` in the repo root builds **both** targets on a
+cloud Mac: iOS Simulator (unsigned) and Mac Catalyst (Release),
+fonts fetched first, `PhotoVault-macOS.zip` + both `.app` bundles
+published as artifacts. Free tier: 500 macOS minutes/month.
+
+Exact connect steps (one-time, ~2 minutes):
+
+1. Go to https://codemagic.io and **Sign up with GitHub**.
+2. **Add application** -> choose `PavanTummala/photo-vault`.
+3. When asked for the build configuration, pick **codemagic.yaml**
+   (not the workflow editor).
+4. **Start new build** -> workflow **Photo Vault (iOS + macOS)**,
+   branch `main`.
+5. When it finishes green, download `PhotoVault-macOS.zip` from
+   the build's **Artifacts** — unzip, move to Applications,
+   right-click -> Open on first launch (unsigned/ad-hoc).
+
+After that, every push to `main` triggers a Codemagic build
+automatically, so both iOS and macOS stay compile-proven.

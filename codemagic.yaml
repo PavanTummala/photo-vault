@@ -1,0 +1,54 @@
+# Codemagic CI — Photo Vault (native iOS + Mac Catalyst)
+# Free tier: 500 macOS build minutes/month for individuals.
+# Connect this repo at https://codemagic.io (Sign up with GitHub ->
+# Add application -> PavanTummala/photo-vault -> codemagic.yaml),
+# then "Start new build" -> workflow "Photo Vault (iOS + macOS)".
+# No code signing is used: this proves compilation and publishes the
+# unsigned .app bundles as artifacts. Installing on a real iPhone
+# still needs Xcode/TestFlight signing (see docs/IOS.md).
+workflows:
+  photo-vault:
+    name: Photo Vault (iOS + macOS)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "ios/PhotoVault.xcodeproj"
+        XCODE_SCHEME: "PhotoVault"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Fetch OFL fonts (pinned, SHA-256 verified)
+        script: sh ios/fetch-fonts.sh
+      - name: Build iOS Simulator (unsigned compile check)
+        script: |
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Build macOS (Mac Catalyst, ad-hoc signed)
+        script: |
+          xcodebuild \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination 'platform=macOS,variant=Mac Catalyst' \
+            -configuration Release \
+            -derivedDataPath build/macos \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          APP=$(find build/macos -name 'PhotoVault.app' -maxdepth 6 | head -1)
+          echo "Built: $APP"
+          ditto -c -k --keepParent "$APP" PhotoVault-macOS.zip
+    artifacts:
+      - PhotoVault-macOS.zip
+      - build/ios/Build/Products/Debug-iphonesimulator/PhotoVault.app
+      - build/macos/Build/Products/Release-maccatalyst/PhotoVault.app
