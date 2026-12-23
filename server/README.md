@@ -1,8 +1,33 @@
 # Photo Vault — Face API (MacBook server)
 
-YuNet detection + SFace 128-d embeddings (OpenCV Zoo, Apache-2.0).
-The iOS/web app sends a photo, gets face embeddings back, and does
-clustering / "all photos of me" locally. Photos are never stored here.
+YuNet detection + SFace 128-d embeddings (OpenCV Zoo, Apache-2.0),
+indexed in SQLite on the Mac. **Photos are never stored** — only face
+embeddings + bounding boxes, keyed by the app's `photo_id`.
+
+## Architecture
+
+```
+iPhone / web app                     MacBook (this server)
+─────────────────                    ─────────────────────
+add photo → vault blob (local)
+send small copy + photo_id  ──────▶  POST /embed
+                                       YuNet: detect all faces
+                                       align 112×112 → SFace embedding
+                                       store in SQLite, assign to a
+                                       person cluster (sim ≥ 0.42,
+                                       else new Person N)
+                              ◀──────  faces[{person_id, bbox, embedding}]
+search "all photos of me"   ──────▶  POST /search {person_id}
+                              ◀──────  photo_ids ranked by similarity
+name a cluster              ──────▶  POST /people/{id}/name {"name":"Naveen"}
+delete photo                ──────▶  DELETE /photos/{photo_id}
+```
+
+Embeddings live in `faces.db` beside `app.py` (override `FACE_DB`).
+Re-embedding the same `photo_id` replaces its faces. Deleting a photo
+removes its faces; empty unnamed clusters are cleaned up. Search is
+cosine over the index (nearest member wins), so it stays fast and the
+photo itself is never needed again after indexing.
 
 ## Run on your MacBook
 
@@ -23,23 +48,43 @@ FACE_API_TOKEN=pick-a-long-secret .venv/bin/python app.py
   Encrypted, no port-forwarding, works off home Wi-Fi.
 
 Keep the token secret; anyone with it + network reach can call the API.
+All endpoints except `/health` require `Authorization: Bearer $FACE_API_TOKEN`.
 
 ## API
 
 ```sh
 curl localhost:8765/health
+# index a photo (raw bytes; or JSON {"image_base64": "...", "photo_id": "X"})
 curl -H "Authorization: Bearer $FACE_API_TOKEN" \
-     --data-binary @photo.jpg localhost:8765/embed
-# or JSON: {"image_base64": "..."}
+     --data-binary @photo.jpg "localhost:8765/embed?photo_id=IMG_001"
+# without photo_id: embed only, nothing stored
+curl -H "Authorization: Bearer $FACE_API_TOKEN" localhost:8765/people
+curl -H "Authorization: Bearer $FACE_API_TOKEN" -H 'Content-Type: application/json' \
+     -d '{"name":"Naveen"}' localhost:8765/people/3/name
+curl -H "Authorization: Bearer $FACE_API_TOKEN" -H 'Content-Type: application/json' \
+     -d '{"person_id":3}' localhost:8765/search
+# or {"embedding":[128 floats], "threshold":0.42, "limit":100}
+curl -X DELETE -H "Authorization: Bearer $FACE_API_TOKEN" \
+     localhost:8765/photos/IMG_001
 ```
 
-Response: `{"faces":[{"bbox":[x,y,w,h],"landmarks":[[x,y]×5],"score":0.9,
-"quality":0.9,"embedding":[128 floats]}]}` — embedding L2-normalized.
-Cosine similarity **≥ 0.363 = same person** (OpenCV's SFace threshold);
-cluster with assign ≥ 0.42 to be safe against merging different people.
+`/embed` → `{"photo_id": ..., "faces":[{"face_id":1,"person_id":3,
+"bbox":[x,y,w,h],"landmarks":[[x,y]×5],"score":0.9,"quality":0.9,
+"embedding":[128 floats]}]}` — embedding L2-normalized.
+`/people` → `{"people":[{"id":3,"name":"Naveen","face_count":8,
+"photo_count":6,"photo_ids":[...]}]}`.
+`/search` → `{"results":[{"photo_id":...,"score":0.91,"face_id":1,
+"person_id":3}]}` ranked by similarity, best face per photo.
+
+Cosine similarity **≥ 0.363 = same person** (OpenCV's SFace threshold,
+`/search` default). Cluster assignment uses **≥ 0.42** (`FACE_ASSIGN_SIM`)
+because small faces in group photos false-merge below that; a face that
+doesn't join stays its own Person and can still be found via `/search`
+at the lower threshold, or named/merged later.
 
 ## Test
 
 ```sh
-.venv/bin/python test_embed.py photo1.jpg photo2.jpg   # faces + pairwise similarity
+.venv/bin/python test_embed.py photo1.jpg photo2.jpg  # faces + pairwise sim
+.venv/bin/python test_index.py photo*.jpg             # index + clusters + search
 ```
