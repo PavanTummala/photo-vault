@@ -69,7 +69,6 @@ struct VaultView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            if tab != .storage { peopleBar }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         if importer.isImporting { importBanner }
@@ -197,6 +196,7 @@ struct VaultView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 searchField
+                peopleChips
                 if let submittedQuery {
                     resultsSection(for: submittedQuery)
                 } else {
@@ -962,22 +962,22 @@ struct VaultView: View {
         .vaultCard(padding: 16)
     }
 
-    /// Right-side vertical bar: saved people as circular face crops
-    /// (face pixels only) with names. Tap = select/deselect; several
-    /// selected = intersection. Long-press: rename / new photo / remove.
-    private var peopleBar: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+    /// People suggestions below the search bar: face+name chips,
+    /// tap to multi-select (intersection). Long-press: rename / new
+    /// photo / remove. Primary people UI; no side rail.
+    private var peopleChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
                 if store.selfEmbedding != nil {
-                    personCircle(name: "Me", image: nil, selected: selectedMe) {
+                    personChip(name: "Me", image: nil, selected: selectedMe) {
                         selectedMe.toggle()
                         if submittedQuery == nil { submit("photos") }
                     }
                 }
                 ForEach(store.people) { person in
-                    personCircle(name: person.name,
-                                 image: store.faceThumbData(person).flatMap { UIImage(data: $0) },
-                                 selected: selectedPeople.contains(person.id)) {
+                    personChip(name: person.name,
+                               image: store.faceThumbData(person).flatMap { UIImage(data: $0) },
+                               selected: selectedPeople.contains(person.id)) {
                         if selectedPeople.contains(person.id) {
                             selectedPeople.remove(person.id)
                         } else {
@@ -1000,59 +1000,44 @@ struct VaultView: View {
                     }
                 }
                 Button { showAddPerson = true } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .frame(width: 44, height: 44)
-                            .background(Theme.surface, in: Circle())
-                            .overlay(Circle().stroke(Theme.surfaceStroke, lineWidth: 0.5))
-                        Text("Add").font(Theme.ui(11))
-                            .foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                        Text("Add person").font(Theme.ui(13))
                     }
-                    .frame(width: 54)
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12).frame(minHeight: 40)
+                    .background(Theme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.surfaceStroke, lineWidth: 0.5))
                 }
                 .buttonStyle(PressableStyle())
-                .accessibilityLabel("Add a person")
             }
-            .padding(.vertical, 16)
-            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
         }
-        .frame(width: 64)
-        .background(Theme.paperDeep.opacity(0.35))
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.surfaceStroke).frame(width: 0.5) }
     }
 
-    private func personCircle(name: String, image: UIImage?, selected: Bool,
-                              action: @escaping () -> Void) -> some View {
+    private func personChip(name: String, image: UIImage?, selected: Bool,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                ZStack(alignment: .bottomTrailing) {
-                    Group {
-                        if let image {
-                            Image(uiImage: image).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.system(size: 40)).foregroundStyle(Theme.accent)
-                                .frame(width: 44, height: 44)
-                                .background(Theme.surface, in: Circle())
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(selected ? Theme.accent : Theme.surfaceStroke,
-                                             lineWidth: selected ? 3 : 0.5))
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 18)).foregroundStyle(Theme.accent)
-                            .background(Circle().fill(Theme.paper))
+            HStack(spacing: 7) {
+                Group {
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 26)).foregroundStyle(Theme.accent)
                     }
                 }
-                Text(name).font(Theme.ui(10, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(width: 54)
+                .frame(width: 28, height: 28).clipShape(Circle())
+                Text(name).font(Theme.ui(13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                }
             }
+            .foregroundStyle(selected ? Theme.paper : Theme.textPrimary)
+            .padding(.leading, 6).padding(.trailing, 12).frame(minHeight: 40)
+            .background(selected ? Theme.accent : Theme.surface, in: Capsule())
+            .overlay(Capsule().stroke(Theme.surfaceStroke, lineWidth: 0.5))
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(name)\(selected ? ", selected" : "")")
