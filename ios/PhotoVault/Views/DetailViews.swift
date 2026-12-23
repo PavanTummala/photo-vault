@@ -20,6 +20,7 @@ import UIKit
 /// thumbnails show the revealed part sharp with a "% revealed" badge,
 /// so choosing is easy. Cleared on a new search, Reset blur, or lock
 /// (the session object lives in VaultView, which lock removes).
+@MainActor
 final class RevealSession: ObservableObject {
     struct Reveal {
         var strokes: [[CGPoint]] = []
