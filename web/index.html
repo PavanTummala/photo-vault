@@ -6,7 +6,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bone:#F7F3EC;--surf:#FFFDF8;--ink:#1E2A33;--sage:#4A7A6B;--butter:#F2D98C;--mut:#7a8580;--line:#e4ddd0}
 body{margin:0;background:var(--bone);color:var(--ink);font-family:"Cormorant Garamond",Georgia,serif;font-size:19px}
-main{max-width:560px;margin:auto;padding:20px 20px 120px;min-height:100dvh}
+main{max-width:560px;margin:auto;padding:calc(18px + env(safe-area-inset-top)) 22px 120px;min-height:100dvh}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}button:active{transform:scale(.97)}
 /* opening */
@@ -16,16 +16,16 @@ h1{font-family:Italiana,serif;font-size:96px;font-weight:400;margin:0;line-heigh
 .one{font-style:italic;font-size:21px;color:#46525a;margin:10px 0 34px}
 .enter{background:var(--sage);color:#fff;border:0;border-radius:999px;padding:16px 54px;font-size:20px;box-shadow:0 12px 30px rgba(74,122,107,.35)}
 /* home */
-h2{font-family:Italiana,serif;font-size:52px;font-weight:400;line-height:1.08;margin:8vh 0 26px}
+h2{font-family:Italiana,serif;font-size:54px;font-weight:400;line-height:1.12;margin:6vh 0 26px;padding-top:6px}
 .searchbar{display:flex;align-items:center;gap:10px;background:var(--surf);border:1px solid var(--line);border-radius:999px;padding:8px 8px 8px 10px;box-shadow:0 10px 30px rgba(30,42,51,.06)}
 .plus{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:#e9efe9;color:var(--sage);font-size:26px;line-height:1}
 #q{flex:1;min-width:0;border:0;background:none;outline:none;font-size:20px}
-.mic{flex:none;width:48px;height:48px;border-radius:50%;border:0;background:var(--sage);color:#fff;font-size:20px}
+.mic{flex:none;width:50px;height:50px;border-radius:50%;border:0;background:var(--sage);color:#fff;display:flex;align-items:center;justify-content:center}.mic svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .pill{display:inline-block;margin-top:16px;background:#e9efe9;color:var(--sage);border:0;border-radius:999px;padding:10px 20px;font-weight:500}
-#status{color:var(--mut);font-size:16px;margin:14px 2px 0}
+#status{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:rgba(255,253,248,.94);border:1px solid var(--line);border-radius:999px;padding:6px 16px;color:var(--mut);font-size:15px;white-space:nowrap;z-index:6;box-shadow:0 8px 24px rgba(30,42,51,.08)}#status:empty{display:none}
 .cap{letter-spacing:.28em;font-size:13px;color:var(--mut);text-transform:uppercase;margin:34px 0 12px;font-family:Georgia,serif}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.chip{background:var(--surf);border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-size:18px}
+.chip{display:inline-flex;align-items:center;gap:10px;background:var(--surf);border:1px solid var(--line);border-radius:999px;padding:7px 18px 7px 8px;font-size:18px}.chip.add{padding:10px 18px}.ava{flex:none;width:38px;height:38px;border-radius:50%;background:#e9efe9 center/cover no-repeat;display:inline-flex;align-items:center;justify-content:center;color:var(--sage);font-size:16px}.try{margin-top:30px}.try .chip{padding:8px 16px;font-size:16px;color:#46525a}.back{background:none;border:0;color:var(--sage);font-size:18px;padding:6px 0}.other{margin-top:14px;color:var(--mut);font-size:16px;background:none;border:0;padding:4px 2px}
 .chip.sel{background:var(--sage);color:#fff;border-color:var(--sage)}
 .chip.add{border-style:dashed;color:var(--sage)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}
@@ -56,14 +56,16 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div id="home">
 <h2>what are you<br>looking for?</h2>
 <div class="searchbar"><button class="plus" title="Find by photo" onclick="findPhoto()">+</button>
-<input id="q" placeholder="show all images on my birthday" onkeydown="if(event.key==='Enter')render()">
-<button class="mic" title="Search" onclick="render()">⌕</button></div>
+<input id="q" placeholder="show all images on my birthday" onkeydown="if(event.key==='Enter')search()">
+<button class="mic" title="Voice" onclick="voice()"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 <button class="pill" id="showall" onclick="showAll()">Show all</button>
 <p id="status"></p>
 <p class="cap">People</p><div id="people" class="row"></div>
-<div class="row" style="margin-top:10px"><button class="chip add" onclick="addPersonDlg.showModal()">+ Add person</button></div>
-<div id="grid" class="grid"></div>
+<div id="otherwrap"></div>
+<div class="try"><p class="cap" style="margin-top:0">Try</p><div id="try" class="row"></div></div>
 </div>
+<div id="results" class="hidden"><button class="back" onclick="goHome()">← back</button>
+<h2 id="rhead" style="margin:2vh 0 8px;font-size:40px"></h2><div id="grid" class="grid"></div></div>
 <section id="storage" class="hidden"><h2 style="margin-top:4vh">storage</h2>
 <div class="card"><div id="diag"></div>
 <p><small>Face API (free backend, wakes in ~30s)</small>
@@ -88,7 +90,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <button class="btn" onclick="decodeShare()">Decode fully &amp; share</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const $=id=>document.getElementById(id);let photos=[],people=[],sel=new Set(),cur=null,strokes={};
+const $=id=>document.getElementById(id);let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false;
 let db;const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('pv',1);
 r.onupgradeneeded=()=>{r.result.createObjectStore('photos',{keyPath:'id'});r.result.createObjectStore('people',{keyPath:'id'})};
 r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
@@ -97,19 +99,19 @@ const all=s=>new Promise(r=>{const o=[];tx(s).openCursor().onsuccess=e=>{const c
 const put=(s,v)=>new Promise(r=>tx(s,'readwrite').put(v).onsuccess=r);
 async function enter(){$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
 await idb();photos=await all('photos');people=await all('people');render();health();indexPending()}
-async function health(){status('waking face server…');for(let i=0;i<18;i++){try{const r=await fetch(api()+'/health');if(r.ok){status(photos.length+' in vault · face API live');return}}catch(e){}await new Promise(r=>setTimeout(r,5000))}status('face API unreachable — retrying on add')}
-function tab(t){$('storage').classList.toggle('hidden',t!=='storage');$('home').classList.toggle('hidden',t==='storage');document.querySelectorAll('nav .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t==='storage')diag()}
+async function health(){status('waking face server…');for(let i=0;i<18;i++){try{const r=await fetch(api()+'/health');if(r.ok){status('');return}}catch(e){}await new Promise(r=>setTimeout(r,5000))}status('face API unreachable — retrying on add')}
+function tab(t){if(t==='search')view='home';$('storage').classList.toggle('hidden',t!=='storage');render();document.querySelectorAll('nav .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t==='storage')diag()}
 const DEFAULT_API='https://photo-vault-face.onrender.com';function api(){return localStorage.getItem('pv-api')||DEFAULT_API}
 function saveApi(){localStorage.setItem('pv-api',$('api').value.replace(/\/$/,''));status('Face API saved');indexPending()}
-function status(s){$('status').innerHTML='<small>'+s+'</small>'}
+function status(s){$('status').textContent=s}
 async function imgOf(file,max){const url=URL.createObjectURL(file);const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=url});
 const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
 c.width=im.width*sc;c.height=im.height*sc;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);return c}
 async function addFiles(fs){for(const f of fs){const big=await imgOf(f,1280),thumb=await imgOf(f,512);
 const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:thumb.toDataURL('image/jpeg',.82),
-full:big.toDataURL('image/jpeg',.85),orig:f.size,faces:null};photos.push(p);await put('photos',p)}render();indexPending()}
+full:big.toDataURL('image/jpeg',.85),orig:f.size,faces:null,w:big.width,h:big.height};photos.push(p);await put('photos',p)}render();indexPending()}
 async function embed(dataUrl){if(!api())throw new Error('Set Face API URL in Storage first');
-status('waking face server… (free tier can take ~1 min)');
+status('waking face server…');
 for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}catch(e){}await new Promise(r=>setTimeout(r,5000))}
 const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
@@ -133,19 +135,52 @@ if(!faces.length)throw new Error('No face found — try a clearer photo');
 const e=faces[0].embedding;let best=null,bs=.40;
 for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(e,m)));if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
-await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);render();
-status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
-async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=await embed(c.toDataURL('image/jpeg',.85));if(!fs.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
-function showAll(){sel.clear();$('q').value='';render()}
+await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
+async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=await embed(c.toDataURL('image/jpeg',.85));if(!fs.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
+function showAll(){sel.clear();$('q').value='';view='results';render()}
+function search(){view='results';render()}
+function goHome(){view='home';sel.clear();$('q').value='';render()}
+function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!R){$('q').focus();return}const r=new R();r.onresult=e=>{$('q').value=e.results[0][0].transcript;search()};r.start()}
+function isTiny(p,f){if(!f.bbox)return false;const W=p.w||1280;return f.bbox[2]/W<.07||(f.quality!=null&&f.quality<.25)}
+function clusterHasReal(c){return photos.some(p=>(p.faces||[]).some(f=>f.cluster===c.id&&!isTiny(p,f)))}
+function mainPeople(){return people.filter(c=>(c.name||c.photos.length>=2)&&clusterHasReal(c))}
+function otherPeople(){const m=new Set(mainPeople().map(c=>c.id));return people.filter(c=>!m.has(c.id))}
+function chipHtml(c,i){return `<button class="chip ${sel.has(c.id)?'sel':''}" onclick="toggle('${c.id}')"><span class="ava" data-ava="${c.id}">${(c.name||'P')[0]}</span>${c.name||'Person '+(i+1)} · ${Math.min(photos.length,new Set(c.photos).size)} photo${c.photos.length==1?'':'s'}</button>`}
+function paintAvatars(){document.querySelectorAll('[data-ava]').forEach(el=>{const id=el.dataset.ava;
+for(const p of photos){const f=(p.faces||[]).find(f=>f.cluster===id);if(!f||!f.bbox)continue;
+const im=new Image();im.onload=()=>{const full=new Image();full.onload=()=>{
+const[x,y,w,h]=f.bbox,fx=x/full.width,fy=y/full.height,fw=w/full.width,fh=h/full.height;
+const zoom=Math.max(1.6,1/Math.max(fw,fh)*.55);
+el.style.backgroundImage=`url(${p.thumb})`;el.style.backgroundSize=(zoom*100)+'% auto';
+el.style.backgroundPosition=`${Math.min(100,Math.max(0,(fx+fw/2)*100))}% ${Math.min(100,Math.max(0,(fy+fh/2)*100))}%`;el.textContent=''};
+full.src=p.full};im.src=p.thumb;break}})}
 function results(){let r=photos;const q=$('q').value.toLowerCase().trim();
 if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
 if(q&&!['all photos','everything'].includes(q))r=r.filter(p=>(p.name+' '+new Date(p.date).toDateString()).toLowerCase().includes(q));
 return r}
 function render(){$('api').value=api();
-$('people').innerHTML=people.map((c,i)=>`<button class="chip ${sel.has(c.id)?'sel':''}" onclick="toggle('${c.id}')">${c.name||'Person '+(i+1)} · ${c.photos.length} photos</button>`).join('')||'<small>No people yet — add photos, faces cluster automatically.</small>';
-const r=results();if(!photos.length)$('grid').innerHTML='<p class=empty>Add photos below — faces cluster automatically.</p>';$('showall').textContent='Show all · '+photos.length+' in vault →';
-$('grid').innerHTML='';r.forEach(p=>$('grid').append(tile(p)))}
-function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);render()}
+$('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
+$('results').classList.toggle('hidden',view!=='results'||!$('storage').classList.contains('hidden'));
+const mp=mainPeople(),op=otherPeople();
+$('people').innerHTML=mp.map(chipHtml).join('')+
+`<button class="chip add" onclick="addPersonDlg.showModal()">+ Add person</button>`+
+(mp.length?'':'<small style="width:100%">No people yet — add photos, faces cluster automatically.</small>');
+$('otherwrap').innerHTML=op.length?`<button class="other" onclick="showOther=!showOther;render()">Other faces · ${op.length} single-photo face${op.length==1?'':'s'} · ${showOther?'hide':'show'}</button>`+
+(showOther?`<div class="row">${op.map((c,i)=>chipHtml(c,mp.length+i)).join('')}</div>`:''):'';
+const yr=new Date().getFullYear();
+$('try').innerHTML=[['all photos',`$('q').value='all photos';search()`],
+['photos from '+yr,`$('q').value='${yr}';search()`],
+...(mp[0]?[[(mp[0].name||'Person 1')+' photos',`toggle('${mp[0].id}')`]]:[])]
+.map(([t,fn])=>`<button class="chip" onclick="${fn}">${t}</button>`).join('');
+$('showall').textContent='Show all · '+photos.length+' in vault →';
+paintAvatars();
+if(view==='results'){const r=results();
+const names=[...sel].map(id=>{const c=people.find(c=>c.id===id);return c?(c.name||'Person '+(mp.indexOf(c)+1)):''}).filter(Boolean);
+$('rhead').textContent=(names.length?names.join(' and '):($('q').value.trim()||'all'))+' · '+r.length+' photo'+(r.length==1?'':'s');
+$('grid').innerHTML=r.length?'':'<p class=empty>Nothing here yet.</p>';
+r.forEach(p=>$('grid').append(tile(p)))}}
+function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);view=sel.size?'results':'home';render()}
 function tile(p){const d=document.createElement('div');d.className='tile';
 const c=document.createElement('canvas');c.width=360;c.height=360;d.append(c);
 const b=document.createElement('span');b.className='badge';d.append(b);drawScratch(c,p,b);
