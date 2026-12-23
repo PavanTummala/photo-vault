@@ -19,6 +19,7 @@
 - Share revealed region masks to the exact strokes: sharp inside,
   frosted blur outside — no longer the full bounding box.
 - Brush is a fixed fraction of image width so mask, %, and share agree.
+- CI run #16 never acquired a runner (cancelled, zero steps); retrigger.
 
 ## 2026-12-23 (iOS CI green; Codemagic connected)
 - GitHub Actions iOS build green: run #15, commit fa1d5d3 (fix:
