@@ -47,12 +47,24 @@ struct VaultItem: Codable, Identifiable, Hashable {
     var ocrText: String?
 }
 
+/// A person the user saved by name (Naveen, Vinu…): face embedding +
+/// encrypted face-crop thumbnail chunk. Only inside the encrypted
+/// manifest/vault, on this device, remembered across launches.
+struct NamedPerson: Codable, Identifiable, Hashable {
+    var id: UUID
+    var name: String
+    var embedding: [Float]
+    var faceThumbFile: String?
+}
+
 struct VaultManifest: Codable {
     var version: Int = 1
     var items: [VaultItem] = []
     /// Enrolled "me" face embedding (optional: older manifests decode).
     /// Lives only inside this encrypted manifest, on this device.
     var selfEmbedding: [Float]?
+    /// Saved named people (optional: older manifests decode).
+    var people: [NamedPerson]?
 }
 
 /// Encrypted on-disk vault in Application Support.
@@ -70,6 +82,7 @@ final class VaultStore: ObservableObject {
     @Published private(set) var items: [VaultItem] = []
     /// "Me" embedding for photos-of-me / my-birthday search.
     @Published private(set) var selfEmbedding: [Float]?
+    @Published private(set) var people: [NamedPerson] = []
     @Published var lastError: String?
 
     let rootURL: URL
@@ -101,6 +114,7 @@ final class VaultStore: ObservableObject {
             }
             items = manifest.items.sorted { $0.createdAt > $1.createdAt }
             selfEmbedding = manifest.selfEmbedding
+            people = manifest.people ?? []
         } catch {
             lastError = error.localizedDescription
         }
@@ -108,7 +122,8 @@ final class VaultStore: ObservableObject {
 
     func save() {
         do {
-            let manifest = VaultManifest(items: items, selfEmbedding: selfEmbedding)
+            let manifest = VaultManifest(items: items, selfEmbedding: selfEmbedding,
+                                         people: people)
             let plain = try JSONEncoder().encode(manifest)
             try writeProtected(try CryptoBox.seal(plain), to: manifestURL)
         } catch {
@@ -119,6 +134,48 @@ final class VaultStore: ObservableObject {
     func setSelfEmbedding(_ embedding: [Float]?) {
         selfEmbedding = embedding
         save()
+    }
+
+    // MARK: - Named people
+
+    @discardableResult
+    func addPerson(name: String, embedding: [Float], faceJPEG: Data?) -> NamedPerson {
+        var thumb: String?
+        if let faceJPEG { thumb = try? storeChunk(faceJPEG).file }
+        let person = NamedPerson(id: UUID(), name: name, embedding: embedding,
+                                 faceThumbFile: thumb)
+        people.append(person)
+        people.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        save()
+        return person
+    }
+
+    func renamePerson(_ person: NamedPerson, to name: String) {
+        guard let i = people.firstIndex(where: { $0.id == person.id }) else { return }
+        people[i].name = name
+        save()
+    }
+
+    func replacePersonPhoto(_ person: NamedPerson, embedding: [Float], faceJPEG: Data?) {
+        guard let i = people.firstIndex(where: { $0.id == person.id }) else { return }
+        if let old = people[i].faceThumbFile, let url = try? chunkURL(old) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        people[i].embedding = embedding
+        people[i].faceThumbFile = faceJPEG.flatMap { try? storeChunk($0).file }
+        save()
+    }
+
+    func removePerson(_ person: NamedPerson) {
+        if let file = person.faceThumbFile, let url = try? chunkURL(file) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        people.removeAll { $0.id == person.id }
+        save()
+    }
+
+    func faceThumbData(_ person: NamedPerson) -> Data? {
+        person.faceThumbFile.flatMap { try? readChunk($0) }
     }
 
     func add(_ item: VaultItem) {

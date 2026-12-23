@@ -1,4 +1,5 @@
 # Changelog
+- Named people: save Naveen/Vinu… by upload/camera (face embedding + encrypted face-crop), right-side scrollable circular people bar, multi-select + text names = intersection search (me AND Naveen). Rename/replace/remove via long-press.
 
 ## 2026-12-23 (person search + "me" enrollment)
 - Person search: upload a photo or take one realtime (camera) ->

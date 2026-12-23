@@ -10,7 +10,18 @@ import Vision
 /// and VNGenerateImageFeaturePrintRequest produces an embedding. Search is
 /// cosine similarity over stored embeddings — the blob stays closed.
 enum FaceSearch {
+    /// Largest face: embedding + tight face-only crop (for the people bar).
+    static func largestFace(in image: UIImage) -> (embedding: [Float], crop: UIImage)? {
+        faceCrops(in: image).max { $0.crop.size.width * $0.crop.size.height
+                                   < $1.crop.size.width * $1.crop.size.height }
+    }
+
     static func embeddings(in image: UIImage) -> [[Float]] {
+        faceCrops(in: image).map(\.embedding)
+    }
+
+    private static func faceCrops(in image: UIImage)
+        -> [(embedding: [Float], crop: UIImage)] {
         guard let cgImage = image.cgImage else { return [] }
         let request = VNDetectFaceRectanglesRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
@@ -19,7 +30,7 @@ enum FaceSearch {
 
         let width = CGFloat(cgImage.width)
         let height = CGFloat(cgImage.height)
-        var result: [[Float]] = []
+        var result: [(embedding: [Float], crop: UIImage)] = []
         for face in faces {
             // Vision boxes are normalized with a bottom-left origin; pad a
             // little so the feature print sees context around the face.
@@ -32,7 +43,7 @@ enum FaceSearch {
             )
             guard let crop = cgImage.cropping(to: rect),
                   let embedding = featurePrint(of: crop) else { continue }
-            result.append(embedding)
+            result.append((embedding, UIImage(cgImage: crop)))
         }
         return result
     }

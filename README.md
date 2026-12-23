@@ -306,3 +306,6 @@ runtime. Rationale, palette, and do/don't: [docs/DESIGN.md](docs/DESIGN.md).
 
 MIT — see [LICENSE](LICENSE). Face models are from OpenCV Zoo (Apache-2.0)
 and are downloaded separately, not redistributed here.
+
+
+**Named people:** save people by name (upload or camera); the right-side face bar multi-selects them, and search returns the intersection — “me and Naveen” means photos containing both.

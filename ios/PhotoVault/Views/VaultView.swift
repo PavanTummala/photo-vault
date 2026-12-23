@@ -23,7 +23,21 @@ struct VaultView: View {
     /// Person filter combined with the text query (upload or camera).
     @State private var personQuery: [[Float]]?
     @State private var peopleText = ""
-    enum FacePurpose { case person, people, me }
+    enum FacePurpose { case person, people, me, newPerson, replacePerson(UUID) }
+    /// Saved people selected in the right bar (intersection search).
+    @State private var selectedPeople: Set<UUID> = []
+    @State private var selectedMe = false
+    /// New person awaiting a name (face crop + embedding from photo).
+    @State private var pendingFace: PendingFace?
+    @State private var newPersonName = ""
+    @State private var renaming: NamedPerson?
+    @State private var renameDraft = ""
+    @State private var showAddPerson = false
+    struct PendingFace: Identifiable {
+        let id = UUID()
+        var embedding: [Float]
+        var crop: UIImage
+    }
     @State private var queryText = ""
     @State private var submittedQuery: String?
     @State private var birthdayDraft = Date()
@@ -48,12 +62,16 @@ struct VaultView: View {
                 ZStack {
                     SurrealBackground(showOrb: tab == .search)
                     VStack(spacing: 0) {
-                        Group {
-                            switch tab {
-                            case .search: searchTab
-                            case .people: peopleTab
-                            case .storage: storageTab
+                        HStack(spacing: 0) {
+                            Group {
+                                switch tab {
+                                case .search: searchTab
+                                case .people: peopleTab
+                                case .storage: storageTab
+                                }
                             }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if tab != .storage { peopleBar }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         if importer.isImporting { importBanner }
@@ -81,6 +99,55 @@ struct VaultView: View {
                     showCamera = false
                     if let image { handleFacePhoto(image) }
                 }
+            }
+            .sheet(isPresented: $showAddPerson) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Add a person").font(Theme.ui(20))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Their face is remembered on this device only.")
+                        .font(Theme.italic(17)).foregroundStyle(Theme.textSecondary)
+                    facePhotoButtons(purpose: .newPerson)
+                    Spacer()
+                }
+                .padding(20)
+                .presentationDetents([.medium])
+            }
+            .sheet(item: $pendingFace) { pending in
+                VStack(spacing: 16) {
+                    Image(uiImage: pending.crop).resizable().scaledToFill()
+                        .frame(width: 96, height: 96).clipShape(Circle())
+                    TextField("Name — Naveen, Vinu…", text: $newPersonName)
+                        .font(Theme.ui(17)).multilineTextAlignment(.center)
+                        .padding(.horizontal, 16).frame(minHeight: 52)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                    Button {
+                        let name = newPersonName.trimmingCharacters(in: .whitespaces)
+                        guard !name.isEmpty else { return }
+                        let person = store.addPerson(
+                            name: name, embedding: pending.embedding,
+                            faceJPEG: pending.crop.jpegData(compressionQuality: 0.8))
+                        selectedPeople.insert(person.id)
+                        newPersonName = ""
+                        pendingFace = nil
+                        if submittedQuery == nil { submit("photos") }
+                    } label: { Label("Save person", systemImage: "checkmark") }
+                    .buttonStyle(PrimaryButtonStyle())
+                    Spacer()
+                }
+                .padding(20)
+                .presentationDetents([.medium])
+            }
+            .alert("Rename", isPresented: Binding(
+                get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $renameDraft)
+                Button("Save") {
+                    if let person = renaming,
+                       !renameDraft.trimmingCharacters(in: .whitespaces).isEmpty {
+                        store.renamePerson(person, to: renameDraft.trimmingCharacters(in: .whitespaces))
+                    }
+                    renaming = nil
+                }
+                Button("Cancel", role: .cancel) { renaming = nil }
             }
             .onChange(of: picked) { _, newValue in
                 guard !newValue.isEmpty else { return }
@@ -297,17 +364,27 @@ struct VaultView: View {
         let parsed = parse(query)
         // Semantic queries rank by Vision-label confidence; plain
         // filter queries keep newest-first order.
+        let chosen = store.people.filter { selectedPeople.contains($0.id) }
         let results = store.items.filter(parsed.matches)
             .filter { item in personQuery.map { FaceSearch.matches(item: item, query: $0) } ?? true }
+            // Intersection: photo must contain EVERY selected person.
+            .filter { item in chosen.allSatisfy {
+                FaceSearch.matches(item: item, query: [$0.embedding]) } }
+            .filter { item in
+                guard selectedMe, let me = store.selfEmbedding else { return true }
+                return FaceSearch.matches(item: item, query: [me])
+            }
             .map { (item: $0, score: parsed.score($0)) }
             .sorted { $0.score != $1.score ? $0.score > $1.score
                                            : $0.item.createdAt > $1.item.createdAt }
             .map(\.item)
         VStack(alignment: .leading, spacing: 16) {
-            if !parsed.chips.isEmpty {
+            if !parsed.chips.isEmpty || !chosen.isEmpty || selectedMe {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(parsed.chips, id: \.self) { chip in
+                        ForEach(Array(NSOrderedSet(array: (selectedMe ? ["Me"] : [])
+                                + chosen.map(\.name) + parsed.chips)) as? [String] ?? [],
+                                id: \.self) { chip in
                             Text(chip)
                                 .font(Theme.ui(13))
                                 .foregroundStyle(Theme.textPrimary)
@@ -501,6 +578,18 @@ struct VaultView: View {
         if consume(["today"]) {
             predicates.append { calendar.isDateInToday($0.createdAt) }
             parsed.chips.append("Today")
+        }
+        // Saved names: "me and Naveen" = intersection of both faces.
+        for person in store.people {
+            let nameWords = person.name.lowercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+            if !nameWords.isEmpty, nameWords.allSatisfy({ wordSet.contains($0) }) {
+                consumed.formUnion(nameWords)
+                let embedding = person.embedding
+                predicates.append { FaceSearch.matches(item: $0, query: [embedding]) }
+                parsed.chips.append(person.name)
+            }
         }
         _ = consume(["everything", "all", "show", "find", "get", "give",
                      "the", "a", "an", "of", "on", "in", "from", "my",
@@ -842,6 +931,17 @@ struct VaultView: View {
             return
         }
         switch facePurpose {
+        case .newPerson:
+            showAddPerson = false
+            if let face = FaceSearch.largestFace(in: image) {
+                pendingFace = PendingFace(embedding: face.embedding, crop: face.crop)
+            } else { store.lastError = "No face found in that photo." }
+        case .replacePerson(let id):
+            if let person = store.people.first(where: { $0.id == id }),
+               let face = FaceSearch.largestFace(in: image) {
+                store.replacePersonPhoto(person, embedding: face.embedding,
+                                         faceJPEG: face.crop.jpegData(compressionQuality: 0.8))
+            } else { store.lastError = "No face found in that photo." }
         case .me:
             store.setSelfEmbedding(first)
         case .person:
@@ -867,6 +967,7 @@ struct VaultView: View {
         HStack(spacing: 12) {
             Button {
                 facePurpose = purpose
+                showAddPerson = false
                 showSearchPicker = true
             } label: {
                 Label("Upload photo", systemImage: "person.crop.rectangle")
@@ -875,6 +976,7 @@ struct VaultView: View {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button {
                     facePurpose = purpose
+                    showAddPerson = false
                     showCamera = true
                 } label: {
                     Label("Take photo", systemImage: "camera")
@@ -975,6 +1077,102 @@ struct VaultView: View {
             }
         }
         .vaultCard(padding: 16)
+    }
+
+    /// Right-side vertical bar: saved people as circular face crops
+    /// (face pixels only) with names. Tap = select/deselect; several
+    /// selected = intersection. Long-press: rename / new photo / remove.
+    private var peopleBar: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                if store.selfEmbedding != nil {
+                    personCircle(name: "Me", image: nil, selected: selectedMe) {
+                        selectedMe.toggle()
+                        if submittedQuery == nil { submit("photos") }
+                    }
+                }
+                ForEach(store.people) { person in
+                    personCircle(name: person.name,
+                                 image: store.faceThumbData(person).flatMap(UIImage.init(data:)),
+                                 selected: selectedPeople.contains(person.id)) {
+                        if selectedPeople.contains(person.id) {
+                            selectedPeople.remove(person.id)
+                        } else {
+                            selectedPeople.insert(person.id)
+                            if submittedQuery == nil { submit("photos") }
+                        }
+                    }
+                    .contextMenu {
+                        Button { renameDraft = person.name; renaming = person } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        Button {
+                            facePurpose = .replacePerson(person.id)
+                            showSearchPicker = true
+                        } label: { Label("New photo", systemImage: "camera") }
+                        Button(role: .destructive) {
+                            selectedPeople.remove(person.id)
+                            store.removePerson(person)
+                        } label: { Label("Remove", systemImage: "trash") }
+                    }
+                }
+                Button { showAddPerson = true } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 52, height: 52)
+                            .background(Theme.surface, in: Circle())
+                            .overlay(Circle().stroke(Theme.surfaceStroke, lineWidth: 0.5))
+                        Text("Add").font(Theme.ui(11))
+                            .foregroundStyle(Theme.textSecondary).lineLimit(1)
+                    }
+                    .frame(width: 64)
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Add a person")
+            }
+            .padding(.vertical, 16)
+            .padding(.horizontal, 6)
+        }
+        .frame(width: 76)
+        .background(Theme.paperDeep.opacity(0.35))
+        .overlay(alignment: .leading) { Rectangle().fill(Theme.surfaceStroke).frame(width: 0.5) }
+    }
+
+    private func personCircle(name: String, image: UIImage?, selected: Bool,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                ZStack(alignment: .bottomTrailing) {
+                    Group {
+                        if let image {
+                            Image(uiImage: image).resizable().scaledToFill()
+                        } else {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.system(size: 40)).foregroundStyle(Theme.accent)
+                                .frame(width: 52, height: 52)
+                                .background(Theme.surface, in: Circle())
+                        }
+                    }
+                    .frame(width: 52, height: 52)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(selected ? Theme.accent : Theme.surfaceStroke,
+                                             lineWidth: selected ? 3 : 0.5))
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 18)).foregroundStyle(Theme.accent)
+                            .background(Circle().fill(Theme.paper))
+                    }
+                }
+                Text(name).font(Theme.ui(11, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.accent : Theme.textSecondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: 64)
+            }
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("\(name)\(selected ? ", selected" : "")")
     }
 
     private func bytes(_ count: Int) -> String {
