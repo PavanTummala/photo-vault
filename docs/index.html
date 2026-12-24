@@ -117,16 +117,16 @@ const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'appli
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
 return await r.json()}
-async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs-v2')){try{const fc=await imgOfData(p.full,1920);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
+async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs-v3')){try{const fc=await imgOfData(p.full,1920);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 function cluster(){ // agglomerative average-linkage >=0.34 (EdgeFace: same 0.40+, cross ~0); tiny faces never seed/bridge
 const named=people.filter(p=>p.name&&(p.members||[]).some(m=>m.length===512));
 let cs=named.map(p=>({id:p.id,name:p.name,members:p.members.filter(m=>m.length===512),weights:p.members.filter(m=>m.length===512).map(()=>1),photos:[],items:[]}));
-const real=[],tiny=[];
+const real=[];
 for(const p of photos)for(const f of p.faces||[]){f.cluster=null;if(!f.embedding||f.embedding.length!==512)continue;
-(isTiny(p,f)?tiny:real).push({p,f,e:f.embedding})}
+if(isClear(p,f))real.push({p,f,e:f.embedding})} // background/non-clear faces: not clustered at all
 for(const it of real)cs.push({id:crypto.randomUUID(),name:null,members:[it.e],weights:[Math.max(.15,it.f.quality??.5)],photos:[],items:[it]});
 const avg=(a,b)=>{let s=0,w=0;a.members.forEach((x,i)=>b.members.forEach((y,j)=>{const q=(a.weights?.[i]??.5)*(b.weights?.[j]??.5);s+=q*sim(x,y);w+=q}));return s/(w||1)};
 for(;;){let bi=-1,bj=-1,bs=.34;
@@ -140,10 +140,6 @@ for(const c of [...cs]){if(c.name||c.items.length!==1)continue;const e=c.items[0
 const ranked=cs.filter(x=>x!==c&&x.items.length).map(x=>({x,a:avg(c,x),m:Math.max(...x.members.map(m=>sim(e,m)))})).sort((u,v)=>v.a-u.a);
 if(ranked[0]&&ranked[0].m>=.45&&ranked[0].a>=.28&&(!ranked[1]||ranked[0].a-ranked[1].a>=.12)){
 ranked[0].x.members.push(e);ranked[0].x.weights.push(Math.max(.15,c.items[0].f.quality??.5));ranked[0].x.items.push(c.items[0]);cs.splice(cs.indexOf(c),1)}}
-// tiny/bg faces attach only on strong average, else Other faces singleton
-for(const it of tiny){let best=null,bs=.45;for(const c of cs){if(!c.items.length)continue;
-const s=c.members.reduce((t,m)=>t+sim(it.e,m),0)/c.members.length;if(s>=bs){bs=s;best=c}}
-if(best){best.items.push(it)}else cs.push({id:crypto.randomUUID(),name:null,members:[it.e],weights:[Math.max(.15,it.f.quality??.5)],photos:[],items:[it]})}
 // borderline singletons -> ask user, never silently mix/split
 teachPrompts=[];const taught=JSON.parse(localStorage.getItem('pv-teach')||'{}');
 for(const c of [...cs]){if(c.name||c.items.length!==1)continue;const it=c.items[0];
@@ -167,11 +163,11 @@ async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value
 if(!f||!name)throw new Error('Photo and name required');
 const c=await imgOf(f,1600),faces=(await embed(c.toDataURL('image/jpeg',.85))).faces;
 if(!faces.length)throw new Error('No face found — try a clearer photo');
-const e=faces[0].embedding;let best=null,bs=.34;
+const e=(faces.filter(f=>f.clear).sort((a,b)=>(b.prominence||0)-(a.prominence||0))[0]||faces[0]).embedding;let best=null,bs=.34;
 for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(e,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
 await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+strictPhotos(best.id).length+' photos')}catch(e){$('perr').textContent=e.message}}
-async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1600),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.34;for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(fs[0].embedding,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
+async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1600),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.34;for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim((fs.filter(f=>f.clear)[0]||fs[0]).embedding,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
 function showAll(){sel.clear();$('q').value='';ranked=null;prompts=[];view='results';render()}
 let ranked=null,prompts=[],teachPrompts=[];
 function teachFace(key,yes){const t=JSON.parse(localStorage.getItem('pv-teach')||'{}');t[key]=yes?'yes':'no';localStorage.setItem('pv-teach',JSON.stringify(t));cluster();render();status(yes?'merged ✓ learned':'kept separate ✓')}
@@ -205,7 +201,10 @@ fetch(api()+'/feedback',{method:'POST',headers:{'Content-Type':'application/json
 function goHome(){view='home';sel.clear();$('q').value='';ranked=null;prompts=[];render()}
 function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!R){$('q').focus();return}const r=new R();r.onresult=e=>{$('q').value=e.results[0][0].transcript;search()};r.start()}
-function isTiny(p,f){if(!f.bbox)return false;const W=p.faceW||p.w||1280;return f.bbox[2]/W<.07||(f.quality!=null&&f.quality<.25)}
+function isClear(p,f){if(f.clear!=null)return !!f.clear; // server prominence gate (size+score+sharpness+centrality)
+const rel=f.rel_w||(f.bbox?f.bbox[2]/(p.faceW||p.w||1280):0);
+return rel>=.055&&(f.score==null||f.score>=.75)}
+function isTiny(p,f){return !isClear(p,f)}
 function clusterHasReal(c){return photos.some(p=>(p.faces||[]).some(f=>f.cluster===c.id&&!isTiny(p,f)))}
 function mainPeople(){return people.filter(c=>(c.name||c.photos.length>=2)&&clusterHasReal(c))}
 function otherPeople(){const m=new Set(mainPeople().map(c=>c.id));return people.filter(c=>!m.has(c.id))}
@@ -294,7 +293,7 @@ a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.rev
 status('decoded · '+(p.w||'')+'×'+(p.h||''))}
 function diag(){const faces=photos.flatMap(p=>p.faces||[]);
 const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
-return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length} face${fs.length==1?'':'s'}: ${cls.join(', ')||'none'}`}).join('<br>');
+const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length-bg} clear: ${cls.filter(x=>x!=='unassigned').join(', ')||'none'}${bg?` · ${bg} background ignored`:''}`}).join('<br>');
 $('diag').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
 <small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster. Group photos count for everyone in them, so people counts can overlap.</small><br>
 ${perPhoto}<br>

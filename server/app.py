@@ -98,17 +98,31 @@ def embed(img):
     det=cv2.resize(img,(round(w*scale),round(h*scale))) if scale<1 else img
     with _lock:
         _det.setInputSize((det.shape[1],det.shape[0])); _,faces=_det.detect(det)
-        out=[]
-        for f in (faces if faces is not None else []):
+        out=[]; raw=list(faces) if faces is not None else []
+        areas=[float(f[2])*float(f[3]) for f in raw]; max_area=max(areas) if areas else 1
+        for f in raw:
             lm=[[float(f[4+2*i])/scale,float(f[5+2*i])/scale] for i in range(5)]
             e=_edge_vec(align(orig,lm))
             bw,bh=float(f[2])/scale,float(f[3])/scale
+            x0,y0=max(0,int(float(f[0])/scale)),max(0,int(float(f[1])/scale))
+            crop=orig[y0:int(y0+bh),x0:int(x0+bw)]; sharp=0.0
+            if crop.size:
+                g=cv2.cvtColor(cv2.resize(crop,(112,112)),cv2.COLOR_BGR2GRAY)
+                sharp=float(cv2.Laplacian(g,cv2.CV_64F).var())
+            cx,cy=(float(f[0])/scale+bw/2)/w,(float(f[1])/scale+bh/2)/h
+            cent=1-min(1.0,((cx-.5)**2+(cy-.5)**2)**.5/.707)
+            rel_w=bw/w; area_ratio=(float(f[2])*float(f[3]))/max_area
+            # prominence gate: only clear faces cluster; background/small/blurry ignored
+            clear=bool((rel_w>=0.055 or (rel_w>=0.04 and sharp>=100 and area_ratio>=0.5)) and float(f[14])>=0.75
+                       and sharp>=50 and area_ratio>=0.18 and (cent>=0.30 or rel_w>=0.12))
+            prominence=round(min(1,rel_w/0.15)*.4+float(f[14])*.25+min(1,sharp/400)*.2+cent*.15,4)
             out.append({"bbox":[round(float(f[0])/scale,1),round(float(f[1])/scale,1),round(bw,1),round(bh,1)],
                 "bbox_rel":[round(float(f[0])/scale/w,5),round(float(f[1])/scale/h,5),round(bw/w,5),round(bh/h,5)],
                 "landmarks":[[round(x,1),round(y,1)] for x,y in lm],
                 "score":round(float(f[14]),4),
                 "quality":round(float(f[14])*min(1.0,(bw*bh)/(0.08*w*0.08*h)),4),
-                "rel_w":round(bw/w,4),"embedding":[round(float(v),6) for v in e]})
+                "rel_w":round(rel_w,4),"sharpness":round(sharp,1),"centrality":round(cent,4),
+                "prominence":prominence,"clear":clear,"embedding":[round(float(v),6) for v in e]})
     return out
 
 # --- MobileCLIP2-S0 semantic (Apple AMLR, personal research): fp32 vision 256px, int8 text
@@ -289,7 +303,7 @@ def store(photo_id, faces, clip_vec=None, tags=None):
         c.execute("DELETE FROM faces WHERE photo_id=?", (photo_id,))
         for f in faces:
             e = np.array(f["embedding"], dtype=np.float64)
-            f["person_id"] = assign(c, e) if f.get("rel_w",1)>=0.07 else None  # tiny bg faces never join a Person
+            f["person_id"] = assign(c, e) if f.get("clear") else None  # background/non-clear faces never cluster
             f["face_id"] = c.execute(
                 "INSERT INTO faces(photo_id,person_id,bbox,landmarks,score,"
                 "quality,embedding) VALUES(?,?,?,?,?,?,?)",
@@ -453,7 +467,7 @@ class H(BaseHTTPRequestHandler):
             ms=(time.time()-t_all)*1000
             return self._send(200,{"photo_id":photo_id,"faces":faces,
                 "clip_embedding":hit["clip"],"tags":tags,"subtitle":subtitle,
-                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v2",
+                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v3",
                 "ms":{"face":0,"clip":0,"total":round(ms,1)}},cache="HIT",ms=ms)
         _stats["embed_miss"]+=1
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
@@ -468,7 +482,7 @@ class H(BaseHTTPRequestHandler):
         ms=(time.time()-t_all)*1000
         self._send(200, {"photo_id": photo_id, "faces": faces,
             "clip_embedding":clip_list,
-            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v2",
+            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v3",
             "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1),"total":round(ms,1)}},
             cache="MISS",ms=ms)
     def _embed_batch(self):
