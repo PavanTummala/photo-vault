@@ -40,7 +40,7 @@ h2{font-family:Italiana,serif;font-size:54px;font-weight:400;line-height:1.12;ma
 .btn{background:var(--sage);color:#fff;border:0;border-radius:999px;padding:12px 28px}
 .ghost{background:none;border:1px solid var(--line);border-radius:999px;padding:10px 22px}
 a{color:var(--sage)}small{color:var(--mut)}
-.hero{text-align:center;padding:34px 10px 6px}.hero .big{font-family:Italiana,serif;font-size:76px;line-height:1;color:var(--sage)}
+.hero{text-align:center;padding:34px 10px 6px}.hero .big{font-family:Italiana,serif;font-size:110px;line-height:1;color:var(--sage)}
 .hero .lab{letter-spacing:.28em;font-size:13px;color:var(--mut);text-transform:uppercase;font-family:Georgia,serif}
 .month{margin-top:20px}.month .pct{font-family:Italiana,serif;font-size:52px;color:var(--ink);line-height:1}
 .srow{display:flex;align-items:center;gap:14px;padding:12px 2px;border-bottom:1px solid var(--line)}
@@ -352,16 +352,16 @@ const savedPct=orig?Math.round(saved/orig*100):0;
 const REVEAL=.15,avgMonth=rows.reduce((t,r)=>t+r.comp+(REVEAL*r.full)/7,0); // actual resting vault bytes + weekly decoded reveal
 const monthPct=orig?Math.max(0,Math.round((1-avgMonth/orig)*100)):0;
 $('diag').innerHTML=photos.length?`
-<div class="hero"><div class="lab">memory saved</div><div class="big">${fmtB(saved)}</div>
-<div>${fmtB(orig)} originals → ${fmtB(comp)} in vault · ${savedPct}% smaller</div></div>
-<div class="card month"><div class="lab" style="letter-spacing:.28em;font-size:13px;color:var(--mut);text-transform:uppercase;font-family:Georgia,serif">blurry, over a month</div>
-<div class="pct">${monthPct}% less</div>
-<div>than a usual gallery · avg ${fmtB(avgMonth)} vs ${fmtB(orig)}</div>
-<small>Assumes each photo is opened/shared once a week, ~15% revealed, decoded copy kept that day, blurry view the rest of the month. Gallery keeps the full original every day.</small></div>
+<div class="hero"><div class="big">${savedPct}%</div>
+<div class="lab">saved · ${fmtB(saved)}</div>
+<div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)}</div></div>
+<div class="card month" style="text-align:center"><div class="pct">${monthPct}% less</div>
+<div>than gallery, over a month</div>
+<small>opened once a week · little revealed</small></div>
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${r.p.thumb}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
-<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)}<br><span class="sv">−${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
-:'<p class="empty">No photos yet — add some and see what you save.</p>';
+<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">−${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
+:'<p class="empty">No photos yet.</p>';
 const faces=photos.flatMap(p=>p.faces||[]);
 const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
 const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length-bg} clear: ${cls.filter(x=>x!=='unassigned').join(', ')||'none'}${bg?` · ${bg} background ignored`:''}`}).join('<br>');
