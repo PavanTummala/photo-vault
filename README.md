@@ -381,7 +381,10 @@ compatible), `/embed/batch`, `/text-embed`, `/semantic-search`
 in the ambiguous band), `/feedback` (yes/no updates prototype / enrolls
 face), existing `/people`, `/search`, `/health`. Web search parses person
 name + meaning ("me in black jacket"), ranks locally by CLIP cosine inside
-the face cluster, shows subtitle under each photo, and teaches from Yes/No.
+the face cluster, shows subtitle under each photo, and teaches ambiguous faces with
+"Who is this? Person 1 / Person 2 / Someone new" (face crops; pick
+clusters it, re-reads the face hi-res with flip-averaged embedding, and
+trains the personal merge threshold).
 Measured locally (shared 1.5 CPU): CLIP vision ~103 ms/photo single,
 text ~11 ms warm / ~3 ms cached, semantic search ~3-107 ms, black-jacket
 photo ranked #1 for "a man in a black jacket" and for face-intersected query.

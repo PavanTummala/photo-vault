@@ -49,6 +49,7 @@ dialog{border:0;border-radius:28px;background:var(--surf);max-width:92vw;width:4
 dialog::backdrop{background:rgba(247,243,236,.7);backdrop-filter:blur(6px)}
 dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding:12px 18px;margin:6px 0;background:var(--bone)}
 .hidden{display:none!important}
+.teach{margin:10px 0;padding:16px 18px}.teach .who{display:flex;gap:14px;align-items:center;margin-bottom:12px}.teach .face{width:72px;height:72px;border-radius:50%;object-fit:cover;background:#e9efe9}.teach .opts{display:flex;gap:8px;flex-wrap:wrap}.teach .opt{display:inline-flex;align-items:center;gap:8px;background:var(--bone);border:1px solid var(--line);border-radius:999px;padding:6px 16px 6px 6px}.teach .opt:hover{border-color:var(--sage)}
 </style></head><body><main>
 <section id="lock"><div class="orb"></div><h1>vault</h1>
 <p class="one">Ask → scratch the blur → share what you choose.</p>
@@ -121,6 +122,7 @@ async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip|
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+function faceTh(){const v=parseFloat(localStorage.getItem('pv-face-threshold'));return isNaN(v)?.34:Math.min(.42,Math.max(.26,v))}
 function cluster(){ // agglomerative average-linkage >=0.34 (EdgeFace: same 0.40+, cross ~0); tiny faces never seed/bridge
 const named=people.filter(p=>p.name&&(p.members||[]).some(m=>m.length===512));
 let cs=named.map(p=>({id:p.id,name:p.name,members:p.members.filter(m=>m.length===512),weights:p.members.filter(m=>m.length===512).map(()=>1),photos:[],items:[]}));
@@ -129,7 +131,7 @@ for(const p of photos)for(const f of p.faces||[]){f.cluster=null;if(!f.embedding
 if(isClear(p,f))real.push({p,f,e:f.embedding})} // background/non-clear faces: not clustered at all
 for(const it of real)cs.push({id:crypto.randomUUID(),name:null,members:[it.e],weights:[Math.max(.15,it.f.quality??.5)],photos:[],items:[it]});
 const avg=(a,b)=>{let s=0,w=0;a.members.forEach((x,i)=>b.members.forEach((y,j)=>{const q=(a.weights?.[i]??.5)*(b.weights?.[j]??.5);s+=q*sim(x,y);w+=q}));return s/(w||1)};
-for(;;){let bi=-1,bj=-1,bs=.34;
+for(;;){let bi=-1,bj=-1,bs=faceTh();
 for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){if(cs[i].name&&cs[j].name)continue;
 const s=avg(cs[i],cs[j]);if(s>=bs){bs=s;bi=i;bj=j}}
 if(bi<0)break;const a=cs[bi],b=cs[bj];
@@ -140,22 +142,29 @@ for(const c of [...cs]){if(c.name||c.items.length!==1)continue;const e=c.items[0
 const ranked=cs.filter(x=>x!==c&&x.items.length).map(x=>({x,a:avg(c,x),m:Math.max(...x.members.map(m=>sim(e,m)))})).sort((u,v)=>v.a-u.a);
 if(ranked[0]&&ranked[0].m>=.45&&ranked[0].a>=.28&&(!ranked[1]||ranked[0].a-ranked[1].a>=.12)){
 ranked[0].x.members.push(e);ranked[0].x.weights.push(Math.max(.15,c.items[0].f.quality??.5));ranked[0].x.items.push(c.items[0]);cs.splice(cs.indexOf(c),1)}}
-// borderline singletons -> ask user, never silently mix/split
+// borderline singletons -> ask "Who is this?" with candidate people, never silently mix/split
 teachPrompts=[];const taught=JSON.parse(localStorage.getItem('pv-teach')||'{}');
+const candOf=(subj,pool)=>pool.map(x=>({x,a:avg(subj,x),m:Math.max(...x.members.flatMap(u=>subj.members.map(v=>sim(u,v))))}))
+.sort((u,v)=>v.a-u.a).slice(0,3).map(r=>({sig:[...new Set(r.x.items.map(i=>i.p.id))].sort().join(','),clusterPhotos:[...new Set(r.x.items.map(i=>i.p.id))],sim:+r.a.toFixed(2),max:+r.m.toFixed(2)}));
+const chosen=(key,cands)=>{const v=taught[key];if(!v||v==='new'||v==='no')return null;
+if(v==='yes')return cands[0];const ids=new Set(v.split(','));
+return cands.map(c=>({c,n:c.clusterPhotos.filter(id=>ids.has(id)).length})).sort((a,b)=>b.n-a.n).find(r=>r.n>0)?.c};
 for(const c of [...cs]){if(c.name||c.items.length!==1)continue;const it=c.items[0];
-const ranked=cs.filter(x=>x!==c&&x.items.length>=2).map(x=>({x,a:avg(c,x),m:Math.max(...x.members.map(m=>sim(it.e,m)))})).sort((u,v)=>v.a-u.a);
-if(!ranked[0])continue;const key=it.p.id+'|'+[...new Set(ranked[0].x.items.map(i=>i.p.id))].sort().join(',');
-if(taught[key]==='yes'){ranked[0].x.members.push(it.e);ranked[0].x.weights.push(Math.max(.15,it.f.quality??.5));ranked[0].x.items.push(it);cs.splice(cs.indexOf(c),1)}
-else if(taught[key]!=='no'&&(ranked[0].a>=.18||ranked[0].m>=.40)&&teachPrompts.length<3)
-teachPrompts.push({photoId:it.p.id,key,sim:+ranked[0].a.toFixed(2),clusterPhotos:[...new Set(ranked[0].x.items.map(i=>i.p.id))]})}
-// borderline cluster pairs (e.g. same face split Person1/Person3) -> teach merge
-for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j];
-if(!a.items.length||!b.items.length||(a.name&&b.name))continue;
-const s=avg(a,b),m=Math.max(...a.members.flatMap(x=>b.members.map(y=>sim(x,y))));
-const key='merge|'+[a,b].map(c=>[...new Set(c.items.map(x=>x.p.id))].sort().join(',')).sort().join('|');
-if(taught[key]==='yes'){a.members.push(...b.members);a.weights.push(...b.weights);a.items.push(...b.items);if(b.name&&!a.name){a.id=b.id;a.name=b.name}cs.splice(j,1);j--}
-else if(taught[key]!=='no'&&s>=.16&&m>=.34&&teachPrompts.length<3)
-teachPrompts.push({photoId:b.items[0].p.id,key,sim:+s.toFixed(2),merge:true,clusterPhotos:[...new Set(a.items.map(x=>x.p.id))]})}
+const pool=cs.filter(x=>x!==c&&(x.items.length>=2||x.name));if(!pool.length)continue;
+const cands=candOf(c,pool),key='who|'+it.p.id,pick=chosen(key,cands);
+if(pick){const x=pool[cands.indexOf(pick)];x.members.push(it.e);x.weights.push(Math.max(.15,it.f.quality??.5));x.items.push(it);cs.splice(cs.indexOf(c),1)}
+else if(!taught[key]&&(cands[0].sim>=.18||cands[0].max>=.40)&&teachPrompts.length<3)
+teachPrompts.push({photoId:it.p.id,key,sim:cands[0].sim,candidates:cands,bbox:it.f.bbox_rel})}
+// borderline split clusters (e.g. same face Person1/Person3) -> "Who is this?" merge teach
+for(const b of [...cs]){if(b.items.length<2||teachPrompts.length>=3)continue;
+const pool=cs.filter(x=>x!==b&&x.items.length&&!(x.name&&b.name));if(!pool.length)continue;
+const cands=candOf(b,pool);if(cands[0].sim>=faceTh())continue; // would auto-merge
+const key='who-cluster|'+[...new Set(b.items.map(x=>x.p.id))].sort().join(','),pick=chosen(key,cands);
+if(pick){const a=pool[cands.indexOf(pick)];a.members.push(...b.members);a.weights.push(...b.weights);a.items.push(...b.items);
+if(b.name&&!a.name){a.id=b.id;a.name=b.name}cs.splice(cs.indexOf(b),1)}
+else if(!taught[key]&&cands[0].sim>=.16&&cands[0].max>=.34){
+const rep=[...b.items].sort((u,v)=>(v.f.prominence||v.f.quality||0)-(u.f.prominence||u.f.quality||0))[0];
+teachPrompts.push({photoId:rep.p.id,key,sim:cands[0].sim,candidates:cands,bbox:rep.f.bbox_rel})}}
 people=cs.filter(c=>c.items.length).map(c=>{c.photos=[...new Set(c.items.map(i=>i.p.id))];
 for(const i of c.items)i.f.cluster=c.id;delete c.items;return c});
 try{tx('people','readwrite').clear()}catch(e){}people.forEach(c=>put('people',c))}
@@ -170,7 +179,17 @@ await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);v
 async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1600),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.34;for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim((fs.filter(f=>f.clear)[0]||fs[0]).embedding,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
 function showAll(){sel.clear();$('q').value='';ranked=null;prompts=[];view='results';render()}
 let ranked=null,prompts=[],teachPrompts=[];
-function teachFace(key,yes){const t=JSON.parse(localStorage.getItem('pv-teach')||'{}');t[key]=yes?'yes':'no';localStorage.setItem('pv-teach',JSON.stringify(t));cluster();render();status(yes?'merged ✓ learned':'kept separate ✓')}
+async function teachWho(key,choice,simv,photoId){status('re-reading face…');
+try{const p=photos.find(x=>x.id===photoId); // hi-res re-read: server aligns + flip-averages embedding
+if(p){const fc=await imgOfData(p.full,1920),r=await embed(fc.toDataURL('image/jpeg',.92));
+p.faces=r.faces;p.clip=r.clip_embedding;p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p)}}catch(e){}
+const t=JSON.parse(localStorage.getItem('pv-teach')||'{}');t[key]=choice;localStorage.setItem('pv-teach',JSON.stringify(t));
+// few-shot threshold training: positive below threshold lowers it, "someone new" near it raises it
+let th=faceTh();if(choice!=='new'&&simv<th)th=Math.max(.26,simv-.02);
+if(choice==='new'&&simv>=th-.06)th=Math.min(.42,simv+.02);
+localStorage.setItem('pv-face-threshold',th.toFixed(3));
+fetch(api()+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'face',photo_id:photoId,label:choice==='new'?'new':'person'})}).catch(()=>{});
+cluster();render();status(choice==='new'?'someone new ✓ learned':'clustered ✓ learned')}
 async function search(){view='results';ranked=null;prompts=[];render();
 let q=$('q').value.trim();const low=q.toLowerCase();
 if(!q||['all photos','everything'].includes(low))return;
@@ -228,6 +247,11 @@ im.src=p.full})}
 function results(){let r=ranked?ranked.map(x=>x.p):photos;
 if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id))); // strict: indexed face in every selected cluster
 return r}
+function paintTeachCrops(){document.querySelectorAll('[data-teachcrop]').forEach(el=>{const t=teachPrompts[+el.dataset.teachcrop];
+const p=t&&photos.find(x=>x.id===t.photoId);if(!p||!t.bbox)return;const im=new Image();im.onload=()=>{
+const[x,y,w,h]=t.bbox,side=Math.max(w*im.width,h*im.height)*1.7,cx=(x+w/2)*im.width,cy=(y+h/2)*im.height;
+const c=document.createElement('canvas');c.width=c.height=144;
+c.getContext('2d').drawImage(im,cx-side/2,cy-side/2,side,side,0,0,144,144);el.src=c.toDataURL('image/jpeg',.88)};im.src=p.full})}
 function render(){$('api').value=api();
 $('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
 $('results').classList.toggle('hidden',view!=='results'||!$('storage').classList.contains('hidden'));
@@ -237,8 +261,12 @@ $('people').innerHTML=mp.map(chipHtml).join('')+
 (mp.length?'':'<small style="width:100%">No people yet — add photos, faces cluster automatically.</small>');
 $('otherwrap').innerHTML=op.length?`<button class="other" onclick="showOther=!showOther;render()">Other faces · ${op.length} single-photo face${op.length==1?'':'s'} · ${showOther?'hide':'show'}</button>`+
 (showOther?`<div class="row">${op.map((c,i)=>chipHtml(c,mp.length+i)).join('')}</div>`:''):'';
-$('teachwrap').innerHTML=teachPrompts.map(t=>{const p=photos.find(x=>x.id===t.photoId);const ci=mp.findIndex(c=>t.clusterPhotos.some(id=>c.photos.includes(id)));
-return p?`<div class="card" style="margin:10px 0;padding:14px 18px;display:flex;gap:12px;align-items:center"><img src="${p.thumb}" style="width:56px;height:56px;object-fit:cover;border-radius:50%"><span>Same person as ${ci>=0?(mp[ci].name||'Person '+(ci+1)):'this person'}? <small>(${t.sim})</small></span><button class="btn" onclick="teachFace('${t.key}',true)">Yes</button><button class="ghost" onclick="teachFace('${t.key}',false)">No</button></div>`:''}).join('');
+$('teachwrap').innerHTML=teachPrompts.map((t,ti)=>{const p=photos.find(x=>x.id===t.photoId);if(!p)return'';
+const opts=t.candidates.map(c=>{const cl=people.find(x=>c.clusterPhotos.some(id=>x.photos.includes(id)));if(!cl)return'';
+return `<button class="opt" onclick="teachWho('${t.key}','${c.sig}',${c.sim},'${t.photoId}')"><span class="ava" data-ava="${cl.id}">${(cl.name||'P')[0]}</span>${personLabel(cl)} <small>${c.sim}</small></button>`}).join('');
+return `<div class="card teach"><div class="who"><img class="face" data-teachcrop="${ti}" src="${p.thumb}"><span>Who is this?<br><small>teach me — I learn from your pick</small></span></div>
+<div class="opts">${opts}<button class="opt" onclick="teachWho('${t.key}','new',${t.sim},'${t.photoId}')"><span class="ava">+</span>Someone new</button></div></div>`}).join('');
+paintTeachCrops();
 const yr=new Date().getFullYear();
 $('try').innerHTML=[['all photos',`$('q').value='all photos';search()`],
 ['photos from '+yr,`$('q').value='${yr}';search()`],
