@@ -116,7 +116,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v18-lazyram · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v19-minstorage · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -692,11 +692,11 @@ const ramPct=galRam?Math.max(0,Math.round((1-vaultRam/galRam)*100)):0;
 $('diag').innerHTML=photos.length?`
 <div class="hero"><div class="big">${savedPct}%</div>
 <div class="lab">disk saved · ${fmtB(saved)}</div>
-<div style="color:var(--mut)">RAM est. saved ~${ramPct}% · ${fmtB(galRam)} → ${fmtB(vaultRam)} vs gallery · search ${narrowed} of ${photos.length} · touched tiles only</div><div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
+<div style="color:var(--mut)">RAM ~${ramPct}% saved</div><div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)}</div></div>
 ${rows.some(r=>r.fmt!=='AVIF')?`<div class="card" style="text-align:center"><b>${window._avifProg||'AVIF conversion pending'}</b><br><small>${localStorage.getItem('pv-avif-error')||''}</small><br><button class="btn" onclick="migrateTiles().then(diag)">Convert to AVIF now</button></div>`:''}
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${thumbUrl(r.p)}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
-<span class="sz">blur ${fmtB(sizeOf(r.p.thumb))} + revealed ${fmtB(_recalled.get(r.p.id)||0)} · ${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
+<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
 :'<p class="empty">No photos yet.</p>';
 const faces=photos.flatMap(p=>p.faces||[]);
 const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
