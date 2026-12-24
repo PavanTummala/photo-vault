@@ -58,7 +58,8 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div id="home">
 <h2>what are you<br>looking for?</h2>
 <div class="searchbar"><button class="plus" title="Find by photo" onclick="findPhoto()">+</button>
-<input id="q" placeholder="show all images on my birthday" onkeydown="if(event.key==='Enter')search()">
+<input id="q" placeholder="show all images on my birthday" enterkeyhint="search" onkeydown="if(event.key==='Enter')search()">
+<button class="mic" title="Search" aria-label="Search" onclick="search()"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
 <button class="mic" title="Voice" onclick="voice()"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 <button class="pill" id="showall" onclick="showAll()">Show all</button>
 <p id="status"></p>
@@ -67,7 +68,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="try"><p class="cap" style="margin-top:0">Try</p><div id="try" class="row"></div></div>
 </div>
 <div id="results" class="hidden"><button class="back" onclick="goHome()">← back</button>
-<h2 id="rhead" style="margin:2vh 0 8px;font-size:40px"></h2><div id="prompt"></div><div id="grid" class="grid"></div></div>
+<h2 id="rhead" style="margin:2vh 0 8px;font-size:40px"></h2><div id="grid" class="grid"></div><div id="prompt"></div></div>
 <section id="storage" class="hidden"><h2 style="margin-top:4vh">storage</h2>
 <div class="card"><div id="diag"></div>
 <p><small>Face API (free backend, wakes in ~30s)</small>
@@ -207,9 +208,8 @@ if(proto){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)
 let pool=photos.filter(p=>p.clip);
 if(sel.size)pool=pool.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
 ranked=pool.map(p=>({p,s:sim(v,p.clip)})).sort((a,b)=>b.s-a.s);
-if(sel.size)ranked=ranked.filter(x=>x.s>=.24); // person results: strict members only, no maybe/closest
-prompts=sel.size?[]:ranked.filter(x=>x.s<.24).slice(0,3).map(x=>({photo_id:x.p.id,query:q,score:x.s,question:`Is this “${q}”?`}));
-status(ranked.length&&ranked[0].s>=.24?'':'not sure — teach me below');render()}
+prompts=ranked.length&&ranked[0].s<.18?ranked.slice(0,3).map(x=>({photo_id:x.p.id,query:q,score:x.s,question:`Is this “${q}”? (${x.s.toFixed(2)})`})):[];
+status(ranked.length?'best match '+ranked[0].s.toFixed(2)+(ranked[0].s<.18?' — not sure, teach me below':''):'no indexed photos yet — add photos / wait for indexing');render()}
 catch(e){status(e.message)}}
 async function teach(pid,query,yes){const p=photos.find(x=>x.id===pid);if(!p||!p.clip)return;
 const key='pv-proto-mc2-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
@@ -295,7 +295,7 @@ drawScratch(c,p,b,full);
 let moved=false;c.onpointerdown=e=>{moved=false;try{c.setPointerCapture(e.pointerId)}catch(_){}stroke(e,c,p,b,full)};
 c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b,full)}};
 if(!full)c.onclick=()=>{if(!moved)openViewer(p)};
-wrap.append(d,acts(p));if(p.subtitle){const st=document.createElement('div');st.style.cssText='color:var(--mut);font-size:15px;padding:0 6px';st.textContent=p.subtitle;wrap.append(st)}return wrap}
+wrap.append(d,acts(p));const sc=ranked?.find(x=>x.p.id===p.id)?.s;if(p.subtitle||sc!=null){const st=document.createElement('div');st.style.cssText='color:var(--mut);font-size:15px;padding:0 6px';st.textContent=(sc!=null?'match '+sc.toFixed(2)+(p.subtitle?' · ':''):'')+(p.subtitle||'');wrap.append(st)}return wrap}
 function stroke(e,c,p,b,full){const r=c.getBoundingClientRect();
 (strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b,full)}
 function drawScratch(c,p,b,full){const x=c.getContext('2d'),im=new Image();im.onload=()=>{
