@@ -40,7 +40,7 @@ h2{font-family:Italiana,serif;font-size:54px;font-weight:400;line-height:1.12;ma
 .btn{background:var(--sage);color:#fff;border:0;border-radius:999px;padding:12px 28px}
 .ghost{background:none;border:1px solid var(--line);border-radius:999px;padding:10px 22px}
 a{color:var(--sage)}small{color:var(--mut)}
-.hero{text-align:center;padding:34px 10px 6px}.hero .big{font-family:Italiana,serif;font-size:110px;line-height:1;color:var(--sage)}
+.hero{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;align-items:end;padding:30px 2px 10px}.hero .side{min-width:0}.hero .side.r{text-align:right}.hero .big{font-family:Italiana,serif;font-size:88px;line-height:1;color:var(--sage)}.hero .r .big{font-size:64px}.hero .sub{color:var(--mut);font-size:16px;white-space:nowrap}
 .hero .lab{letter-spacing:.28em;font-size:13px;color:var(--mut);text-transform:uppercase;font-family:Georgia,serif}
 .month{margin-top:20px}.month .pct{font-family:Italiana,serif;font-size:52px;color:var(--ink);line-height:1}
 .srow{display:flex;align-items:center;gap:14px;padding:12px 2px;border-bottom:1px solid var(--line)}
@@ -116,7 +116,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v19-minstorage · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v20-twonums · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -690,9 +690,10 @@ const galRam=Math.min(photos.length,100)*cell+avgFull;
 const vaultRam=Math.min(narrowed,100)*cell+_tileRam;
 const ramPct=galRam?Math.max(0,Math.round((1-vaultRam/galRam)*100)):0;
 $('diag').innerHTML=photos.length?`
-<div class="hero"><div class="big">${savedPct}%</div>
-<div class="lab">disk saved · ${fmtB(saved)}</div>
-<div style="color:var(--mut)">RAM ~${ramPct}% saved</div><div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)}</div></div>
+<div class="hero"><div class="side"><div class="big">${savedPct}%</div>
+<div class="lab">disk saved</div><div class="sub">${fmtB(orig)} → ${fmtB(comp)}</div></div>
+<div class="side r"><div class="big">~${ramPct}%</div>
+<div class="lab">RAM saved est.</div><div class="sub">${fmtB(galRam)} → ${fmtB(vaultRam)}</div></div></div>
 ${rows.some(r=>r.fmt!=='AVIF')?`<div class="card" style="text-align:center"><b>${window._avifProg||'AVIF conversion pending'}</b><br><small>${localStorage.getItem('pv-avif-error')||''}</small><br><button class="btn" onclick="migrateTiles().then(diag)">Convert to AVIF now</button></div>`:''}
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${thumbUrl(r.p)}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
