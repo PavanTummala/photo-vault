@@ -48,7 +48,7 @@ def edge():
         with _edge_lock:
             if _edge is None:
                 import onnxruntime as ort
-                so=ort.SessionOptions(); so.intra_op_num_threads=2; so.enable_mem_pattern=False
+                so=ort.SessionOptions(); so.intra_op_num_threads=1; so.enable_mem_pattern=False
                 _edge=ort.InferenceSession(f"{HERE}/models/edgeface-xs.onnx",so,providers=["CPUExecutionProvider"])
     return _edge
 # ArcFace 112x112 template (EdgeFace training alignment)
@@ -140,7 +140,7 @@ def _cache_get(h):
 def _cache_put(h,v):
     with _cache_lock:
         _cache[h]=v; _cache.move_to_end(h)
-        while len(_cache)>256: _cache.popitem(last=False)
+        while len(_cache)>64: _cache.popitem(last=False)
 def warm():
     t0=time.time()
     try:
@@ -157,7 +157,7 @@ def clip():
             if _clip is None:
                 import onnxruntime as ort
                 from tokenizers import Tokenizer
-                so=ort.SessionOptions(); so.intra_op_num_threads=2; so.enable_mem_pattern=False  # Render 512MB
+                so=ort.SessionOptions(); so.intra_op_num_threads=1; so.enable_mem_pattern=False  # Render 512MB
                 m=f"{HERE}/models"
                 _clip=(ort.InferenceSession(f"{m}/mobileclip2-vision.onnx",so,providers=["CPUExecutionProvider"]),
                        ort.InferenceSession(f"{m}/mobileclip2-text-int8.onnx",so,providers=["CPUExecutionProvider"]),
@@ -351,7 +351,9 @@ def search(body):
     return sorted(best.values(), key=lambda x: -x["score"])[:limit]
 
 _avif_cache=collections.OrderedDict(); _avif_lock=threading.Lock()
-def avif_tiles(body,quality=60,tile=640,speed=10,max_px=1920):
+_heavy=threading.BoundedSemaphore(1)  # Render 512MB: never AVIF+embed/batch concurrently
+def avif_tiles(body,quality=60,tile=640,speed=10,max_px=1600):
+    max_px=min(max_px,1600)
     key=hashlib.sha256(body).hexdigest()+f":{quality}:{tile}:{speed}:{max_px}"
     with _avif_lock:
         v=_avif_cache.get(key)
@@ -360,23 +362,22 @@ def avif_tiles(body,quality=60,tile=640,speed=10,max_px=1920):
     import pillow_avif  # noqa: registers AVIF encoder (libavif)
     im=ImageOps.exif_transpose(Image.open(io.BytesIO(body))).convert("RGB")
     im.thumbnail((max_px,max_px),Image.LANCZOS)
-    jb=io.BytesIO(); im.save(jb,"JPEG",quality=92)  # compare baseline
-    from concurrent.futures import ThreadPoolExecutor
+    jpeg92=len(body)  # payload baseline; avoid extra full encode/memory
     t0=time.time()
     def enc(xy):
         x,y=xy; crop=im.crop((x,y,min(im.width,x+tile),min(im.height,y+tile)))
         b=io.BytesIO(); crop.save(b,"AVIF",quality=quality,speed=speed); data=b.getvalue()
         return {"x":x,"y":y,"w":crop.width,"h":crop.height,"fmt":"image/avif","bytes":len(data),"data_base64":base64.b64encode(data).decode()}
     coords=[(x,y) for y in range(0,im.height,tile) for x in range(0,im.width,tile)]
-    with ThreadPoolExecutor(max_workers=4) as ex: tiles=list(ex.map(enc,coords))
+    tiles=[enc(c) for c in coords]  # sequential: libavif per-tile arena is the OOM source
     total=sum(t["bytes"] for t in tiles)
     out={"tiles":tiles,"w":im.width,"h":im.height,"tile":tile,"quality":quality,
-        "avif_bytes":total,"jpeg92_bytes":jb.tell(),
-        "smaller_pct":round(100*(1-total/jb.tell()),1),"psnr_db":None,
+        "avif_bytes":total,"jpeg92_bytes":jpeg92,
+        "smaller_pct":round(100*(1-total/max(1,jpeg92)),1),"psnr_db":None,
         "ms":round((time.time()-t0)*1000,1),"cache":"miss"}
     with _avif_lock:
         _avif_cache[key]=out
-        while len(_avif_cache)>32: _avif_cache.popitem(last=False)
+        while len(_avif_cache)>4: _avif_cache.popitem(last=False)
     return out,False
 
 class H(BaseHTTPRequestHandler):
@@ -406,7 +407,7 @@ class H(BaseHTTPRequestHandler):
         return True
     def _body(self):
         n=int(self.headers.get("Content-Length",0))
-        if n>24_000_000: raise ValueError("body too large (24MB cap)")
+        if n>8_000_000: raise ValueError("body too large (8MB cap)")
         return self.rfile.read(n)
     def do_OPTIONS(self): self._send(204, {})
     def do_GET(self):
@@ -417,7 +418,7 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "model": "yunet+edgeface-xs+mobileclip2-s0",
                 "dim": 512, "clip_dim": 512, "indexed_faces": n,
                 "avif": True, "semantic": os.path.exists(f"{HERE}/models/mobileclip2-vision.onnx"),
-                "warm":_warm,"cache":{"entries":len(_cache),**_stats,
+                "warm":_warm,"rss_mb":round(int(open("/proc/self/status").read().split("VmRSS:")[1].split()[0])/1024) if os.path.exists("/proc/self/status") else None,"clip_loaded":_clip is not None,"cache":{"entries":len(_cache),**_stats,
                 "text":_text_vec.cache_info()._asdict()}})
         if not self._auth(): return
         if path == "/people":
@@ -443,9 +444,12 @@ class H(BaseHTTPRequestHandler):
         if not self._auth(): return
         path = urlparse(self.path).path
         try:
-            if path == "/avif": return self._avif()
-            if path == "/avif/batch": return self._avif_batch()
-            if path == "/embed": return self._embed()
+            if path in ("/avif","/avif/batch","/embed","/embed/batch"):
+                if not _heavy.acquire(timeout=120): return self._send(503,{"error":"busy, retry"})
+                try:
+                    return {"/avif":self._avif,"/avif/batch":self._avif_batch,
+                            "/embed":self._embed,"/embed/batch":self._embed_batch}[path]()
+                finally: _heavy.release()
             if path == "/text-embed":
                 t0=time.time(); txt=json.loads(self._body())["text"]
                 was=txt.strip().lower() in _seen_text; v=text_vec(txt)
@@ -463,7 +467,6 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200,res,cache="MISS",ms=(time.time()-t0)*1000)
             if path == "/feedback":
                 return self._send(200,feedback(json.loads(self._body())))
-            if path == "/embed/batch": return self._embed_batch()
             if path == "/search":
                 return self._send(200, {"results": search(json.loads(self._body()))})
             if path.startswith("/people/") and path.endswith("/name"):
@@ -495,17 +498,16 @@ class H(BaseHTTPRequestHandler):
         if hit: out["ms"]=round((time.time()-t0)*1000,1)
         return self._send(200,out,cache="HIT" if hit else "MISS",ms=out["ms"])
     def _avif_batch(self):
-        j=json.loads(self._body()); items=j.get("images",[])[:8]
+        j=json.loads(self._body()); items=j.get("images",[])[:4]
         quality=max(1,min(100,int(j.get("quality",60)))); tile=max(128,min(1024,int(j.get("tile",640))))
-        speed=max(0,min(10,int(j.get("speed",10)))); max_px=max(640,min(2560,int(j.get("max",1920))))
-        from concurrent.futures import ThreadPoolExecutor
+        speed=max(0,min(10,int(j.get("speed",10)))); max_px=max(640,min(1600,int(j.get("max",1600))))
         t0=time.time()
         def one(it):
             try:
                 out,hit=avif_tiles(base64.b64decode(it["image_base64"]),quality,tile,speed,max_px)
                 return {"photo_id":it.get("photo_id"),**out,"cache":"hit" if hit else "miss"}
             except Exception as e: return {"photo_id":it.get("photo_id"),"error":str(e)}
-        with ThreadPoolExecutor(max_workers=4) as ex: results=list(ex.map(one,items))
+        results=[one(it) for it in items]  # sequential, memory-safe
         ms=(time.time()-t0)*1000
         return self._send(200,{"results":results,"ms":round(ms,1),
             "ms_per_photo":round(ms/max(1,len(items)),1)},ms=ms)
@@ -583,5 +585,5 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"face api on 0.0.0.0:{PORT} auth={'on' if TOKEN else 'OFF'} db={DB}")
-    threading.Thread(target=warm,daemon=True).start()  # model warm cache
+    # NO warm preload: CLIP+EdgeFace arenas OOM Render 512MB beside AVIF; lazy-load on demand
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

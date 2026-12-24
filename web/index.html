@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v8-aviffix · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v9-light · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -149,7 +149,7 @@ x.fillStyle=g;x.fillRect(0,0,32,32);_codecOk[f]=!!await enc(c,f,.8);return _code
 async function tileCandidates(){const all=[['image/avif',.55],['image/webp',.8],['image/jpeg',.8]],out=[];
 for(const c of all)if(await canEncode(c[0]))out.push(c);return out.length?out:[['image/jpeg',.8]]}
 async function avifTiles(big){try{status('encoding AVIF…');
- const sc=Math.min(1,1920/Math.max(big.width,big.height)),c=document.createElement('canvas');c.width=Math.round(big.width*sc);c.height=Math.round(big.height*sc);c.getContext('2d').drawImage(big,0,0,c.width,c.height);const src=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+ const sc=Math.min(1,1600/Math.max(big.width,big.height)),c=document.createElement('canvas');c.width=Math.round(big.width*sc);c.height=Math.round(big.height*sc);c.getContext('2d').drawImage(big,0,0,c.width,c.height);const src=await new Promise(r=>c.toBlob(r,'image/jpeg',.8));
  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),120000);
  const r=await fetch(api()+'/avif?quality=60&tile=640&speed=10',{method:'POST',
   headers:{'Content-Type':'image/jpeg'},body:src,signal:ctl.signal});clearTimeout(to);
