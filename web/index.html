@@ -116,7 +116,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v16-revealbytes · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v17-rafscratch · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -626,15 +626,18 @@ const d=document.createElement('div');d.className='tile';if(full)d.style.aspectR
 const c=document.createElement('canvas');
 if(full){const sc=Math.min(1,1080/Math.max(p.w||1080,p.h||1080));c.width=Math.round((p.w||1080)*sc);c.height=Math.round((p.h||1080)*sc)}else{c.width=360;c.height=360}
 d.append(c);const b=document.createElement('span');b.className='badge';d.append(b);
-drawScratch(c,p,b,full);
+drawScratch(c,p,b,full);(window.requestIdleCallback||setTimeout)(()=>(p.tiles||[]).forEach(t=>tileImage(p,t).then(im=>im.decode&&im.decode()).catch(()=>{})));c.onpointerenter=()=>(p.tiles||[]).forEach(t=>tileImage(p,t));
 let moved=false;c.onpointerdown=e=>{moved=false;try{c.setPointerCapture(e.pointerId)}catch(_){}stroke(e,c,p,b,full)};
 c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b,full)}};
 if(!full)c.onclick=()=>{if(!moved)openViewer(p)};
 wrap.append(d,acts(p));const sc=ranked?.find(x=>x.p.id===p.id)?.s;if(p.subtitle||sc!=null){const st=document.createElement('div');st.style.cssText='color:var(--mut);font-size:15px;padding:0 6px';st.textContent=(sc!=null?'match '+sc.toFixed(2)+(p.subtitle?' · ':''):'')+(p.subtitle||'');wrap.append(st)}return wrap}
+const _raf=new WeakMap();
 function stroke(e,c,p,b,full){const r=c.getBoundingClientRect();
-(strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b,full)}
+(strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
+if(!_raf.has(c))_raf.set(c,requestAnimationFrame(()=>{_raf.delete(c);drawScratch(c,p,b,full)}))}
+const _baseCache=new Map();
 async function drawScratch(c,p,b,full){const x=c.getContext('2d');
-const baseImg=new Image();await new Promise(r=>{baseImg.onload=r;baseImg.src=thumbUrl(p)});
+let baseImg=_baseCache.get(p.id);if(!baseImg){baseImg=new Image();await new Promise(r=>{baseImg.onload=r;baseImg.src=thumbUrl(p)});_baseCache.set(p.id,baseImg)}
 const base=document.createElement('canvas');{const sc=24/Math.max(baseImg.width,baseImg.height);
 base.width=Math.max(1,Math.round(baseImg.width*sc));base.height=Math.max(1,Math.round(baseImg.height*sc));
 base.getContext('2d').drawImage(baseImg,0,0,base.width,base.height)}
@@ -651,7 +654,7 @@ const touched=(p.tiles||[]).filter(t=>pts.some(([px,py])=>{
 const u=px*(p.w||1),v=py*(p.h||1),r=(p.w||1)*.1;
 return u+r>t.x&&u-r<t.x+t.w&&v+r>t.y&&v-r<t.y+t.h}));
 const sh=document.createElement('canvas');sh.width=c.width;sh.height=c.height;const sx2=sh.getContext('2d');
-if(touched.length){for(const t of touched)await(()=>{const sc=Math.max(c.width/p.w,c.height/p.h),ox=(c.width-p.w*sc)/2,oy=(c.height-p.h*sc)/2;return tileImage(p,t).then(im=>sx2.drawImage(im,ox+t.x*sc,oy+t.y*sc,t.w*sc,t.h*sc))})();
+if(touched.length){const sc=Math.max(c.width/p.w,c.height/p.h),ox=(c.width-p.w*sc)/2,oy=(c.height-p.h*sc)/2;await Promise.all(touched.map(t=>tileImage(p,t).then(im=>sx2.drawImage(im,ox+t.x*sc,oy+t.y*sc,t.w*sc,t.h*sc))));
 _recalled.set(p.id,touched.reduce((a,t)=>a+(t.blob?t.blob.size:t.bytes||0),0))}
 else{const im=new Image();await new Promise(r=>{im.onload=r;im.src=p.full||thumbUrl(p)});cover(sx2,im)}
 sx2.globalCompositeOperation='destination-in';sx2.drawImage(m,0,0);x.drawImage(sh,0,0);
