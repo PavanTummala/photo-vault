@@ -53,7 +53,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 </style></head><body><main>
 <section id="lock"><div class="orb"></div><h1>vault</h1>
 <p class="one">Ask → scratch the blur → share what you choose.</p>
-<button class="enter" onclick="enter()">Enter</button></section>
+<button class="enter" onclick="enter()">Enter</button><p><small id="buildver"></small></p></section>
 <section id="app" class="hidden">
 <div id="home">
 <h2>what are you<br>looking for?</h2>
@@ -76,7 +76,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <button class="btn" onclick="saveApi()">Save</button></p>
 <p><small>Photos stay in this browser. A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Search by people and meaning — try “me in black jacket”.</small></p>
 <p><a href="https://github.com/PavanTummala/photo-vault/issues">Share your experience</a></p>
-<button class="ghost" onclick="clearVault()">Clear vault</button></div></section>
+<button class="btn" style="background:#b3543f;width:100%;padding:16px;font-size:20px" onclick="clearVault()">Clear vault — start fresh</button><p><small id="buildver2"></small></p></div></section>
 </section></main>
 <nav id="tabs" class="hidden">
 <button class="tab on" data-t="search" onclick="tab('search')"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</button>
@@ -92,7 +92,15 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const $=id=>document.getElementById(id);let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false;
+const BUILD='final-2026-12-24 · clip-v4 · edgeface-v4';
+const $=id=>document.getElementById(id);
+async function wipeAll(){try{db&&db.close()}catch(e){}
+await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
+Object.keys(localStorage).filter(k=>k.startsWith('pv-')||k.startsWith('pv_')).forEach(k=>localStorage.removeItem(k));
+try{sessionStorage.clear()}catch(e){}
+try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(e){}}
+if(new URLSearchParams(location.search).get('fresh')==='1'){wipeAll().then(()=>{history.replaceState(null,'',location.pathname+'?v=final');document.querySelector('.one').textContent='Fresh start — vault cleared. Add photos to begin.'})}
+addEventListener('DOMContentLoaded',()=>{const b=$('buildver');if(b)b.textContent='build '+BUILD;const b2=$('buildver2');if(b2)b2.textContent='build '+BUILD});let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false;
 let db;const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('pv',1);
 r.onupgradeneeded=()=>{r.result.createObjectStore('photos',{keyPath:'id'});r.result.createObjectStore('people',{keyPath:'id'})};
 r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
@@ -329,7 +337,7 @@ const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).
 $('diag').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
 <small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster. Group photos count for everyone in them, so people counts can overlap.</small><br>
 ${perPhoto}<br>
-Face API: ${api()}<br>Stored: up to 2560px JPEG q92 · decode exports that full stored image<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
-async function clearVault(){if(!confirm('Clear all photos and people in this browser?'))return;
-tx('photos','readwrite').clear();tx('people','readwrite').clear();photos=[];people=[];render()}
+build ${BUILD}<br>Face API: ${api()}<br>Stored: up to 2560px JPEG q92 · decode exports that full stored image<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
+async function clearVault(){if(!confirm('Clear ALL photos, people and caches in this browser and start fresh?'))return;
+await wipeAll();location.href=location.pathname+'?v=final'}
 </script></body></html>
