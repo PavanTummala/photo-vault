@@ -53,13 +53,19 @@ def edge():
 # ArcFace 112x112 template (EdgeFace training alignment)
 _TMPL=np.array([[38.2946,51.6963],[73.5318,51.5014],[56.0252,71.7366],[41.5493,92.3655],[70.7299,92.2041]],np.float64)
 def align(img,landmarks):
-    src=np.array(landmarks,np.float64); A=np.c_[src,np.ones(5)]
-    coef,*_=np.linalg.lstsq(A,_TMPL,rcond=None)  # similarity approx (affine)
-    M=coef.T.astype(np.float64)
-    # project affine to similarity: average scale, orthonormal rotation
-    a,b,c,d=M[0,0],M[0,1],M[1,0],M[1,1]; sc=np.sqrt(abs(a*d-b*c)) or 1
-    th=np.arctan2(c-b,a+d); M[:2,:2]=sc*np.array([[np.cos(th),-np.sin(th)],[np.sin(th),np.cos(th)]])
-    return cv2.warpAffine(img,M.astype(np.float32),(112,112),borderValue=0)
+    # proper similarity (Umeyama via OpenCV), not affine projection which skewed crops
+    M,_=cv2.estimateAffinePartial2D(np.array(landmarks,np.float32),_TMPL.astype(np.float32),method=cv2.LMEDS)
+    if M is None: M=np.array([[1,0,0],[0,1,0]],np.float32)
+    return cv2.warpAffine(img,M,(112,112),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
+def _edge_vec(aligned):
+    # flip augmentation: average embedding of face + mirror (more stable identity)
+    xs=[]
+    for a in (aligned,cv2.flip(aligned,1)):
+        x=cv2.cvtColor(a,cv2.COLOR_BGR2RGB).astype(np.float32)/127.5-1
+        xs.append(x.transpose(2,0,1))
+    e=edge().run(None,{"input":np.stack(xs)})[0].astype(np.float64)
+    e/=np.linalg.norm(e,axis=1,keepdims=True); e=e.mean(0)
+    return e/(np.linalg.norm(e) or 1)
 
 def db():
     c = sqlite3.connect(DB)
@@ -87,27 +93,22 @@ with db() as c:
     if "tags" not in cols: c.execute("ALTER TABLE photos ADD COLUMN tags TEXT")
 
 def embed(img):
-    h, w = img.shape[:2]
-    scale = min(1.0, 1280 / max(h, w))
-    if scale < 1: img = cv2.resize(img, (int(w*scale), int(h*scale)))
-    with _lock:  # cv2 detectors are not thread-safe
-        _det.setInputSize((img.shape[1], img.shape[0]))
-        _, faces = _det.detect(img)
-        out = []
+    orig=img; h,w=img.shape[:2]
+    scale=min(1.0,1600/max(h,w))  # detect hi-res; align from ORIGINAL pixels below
+    det=cv2.resize(img,(round(w*scale),round(h*scale))) if scale<1 else img
+    with _lock:
+        _det.setInputSize((det.shape[1],det.shape[0])); _,faces=_det.detect(det)
+        out=[]
         for f in (faces if faces is not None else []):
-            lm=[[float(f[4+2*i]),float(f[5+2*i])] for i in range(5)]
-            aligned = align(img, lm)
-            x=cv2.cvtColor(aligned,cv2.COLOR_BGR2RGB).astype(np.float32)/127.5-1
-            e = edge().run(None,{"input":x.transpose(2,0,1)[None]})[0][0].astype(np.float64)
-            e /= np.linalg.norm(e) or 1
-            out.append({
-                "bbox": [round(float(v)/scale, 1) for v in f[:4]],
-                "landmarks": [[round(float(f[4+2*i])/scale, 1),
-                               round(float(f[5+2*i])/scale, 1)] for i in range(5)],
-                "score": round(float(f[14]), 4),
-                "quality": round(float(f[14]) * min(1.0, float(f[2]*f[3]) / 6400), 4),
-                "rel_w": round(float(f[2])/img.shape[1],4),
-                "embedding": [round(float(v), 6) for v in e]})
+            lm=[[float(f[4+2*i])/scale,float(f[5+2*i])/scale] for i in range(5)]
+            e=_edge_vec(align(orig,lm))
+            bw,bh=float(f[2])/scale,float(f[3])/scale
+            out.append({"bbox":[round(float(f[0])/scale,1),round(float(f[1])/scale,1),round(bw,1),round(bh,1)],
+                "bbox_rel":[round(float(f[0])/scale/w,5),round(float(f[1])/scale/h,5),round(bw/w,5),round(bh/h,5)],
+                "landmarks":[[round(x,1),round(y,1)] for x,y in lm],
+                "score":round(float(f[14]),4),
+                "quality":round(float(f[14])*min(1.0,(bw*bh)/(0.08*w*0.08*h)),4),
+                "rel_w":round(bw/w,4),"embedding":[round(float(v),6) for v in e]})
     return out
 
 # --- MobileCLIP2-S0 semantic (Apple AMLR, personal research): fp32 vision 256px, int8 text
@@ -452,7 +453,7 @@ class H(BaseHTTPRequestHandler):
             ms=(time.time()-t_all)*1000
             return self._send(200,{"photo_id":photo_id,"faces":faces,
                 "clip_embedding":hit["clip"],"tags":tags,"subtitle":subtitle,
-                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs",
+                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v2",
                 "ms":{"face":0,"clip":0,"total":round(ms,1)}},cache="HIT",ms=ms)
         _stats["embed_miss"]+=1
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
@@ -467,7 +468,7 @@ class H(BaseHTTPRequestHandler):
         ms=(time.time()-t_all)*1000
         self._send(200, {"photo_id": photo_id, "faces": faces,
             "clip_embedding":clip_list,
-            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs",
+            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v2",
             "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1),"total":round(ms,1)}},
             cache="MISS",ms=ms)
     def _embed_batch(self):
