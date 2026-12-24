@@ -26,7 +26,7 @@ GET  /health -> {"ok":true,"model":"yunet+sface+tinyclip40m",...}
 Auth: Authorization: Bearer $FACE_API_TOKEN (required if env set, except /health).
 DB: $FACE_DB or ./faces.db beside this file. Cosine >= 0.363 = same person.
 """
-import base64, functools, hmac, json, os, sqlite3, threading, time
+import base64, collections, functools, hashlib, hmac, json, os, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 import cv2, numpy as np
@@ -90,6 +90,27 @@ def embed(img):
 
 # --- TinyCLIP-40M semantic (MIT): int8 vision, fp32 text (int8 text -15pt R@1)
 _clip=None; _clip_lock=threading.Lock()
+_warm={"clip":False,"labels":False,"ms":None}
+_cache=collections.OrderedDict(); _cache_lock=threading.Lock()
+_stats={"embed_hit":0,"embed_miss":0,"text_hit":0,"search_hit":0}
+_search_cache={}; _stored_hash={}
+def _cache_get(h):
+    with _cache_lock:
+        v=_cache.get(h)
+        if v is not None: _cache.move_to_end(h)
+        return v
+def _cache_put(h,v):
+    with _cache_lock:
+        _cache[h]=v; _cache.move_to_end(h)
+        while len(_cache)>256: _cache.popitem(last=False)
+def warm():
+    t0=time.time()
+    try:
+        clip(); _warm["clip"]=True
+        tags_for(np.zeros(512)); _warm["labels"]=True
+        text_vec("warm up")
+    except Exception: pass
+    _warm["ms"]=round((time.time()-t0)*1000)
 LABELS="black jacket,leather jacket,white shirt,striped shirt,sunglasses,portrait,selfie,group photo,family,friends,coffee shop,cafe,restaurant,biryani,food,beach,sea,mountain,temple,golden dome,garden,trees,park,street,city,building,office,home,kitchen,car,motorcycle,bicycle,birthday,cake,wedding,party,night,sunset,rain,dog,cat,bird,book,computer,phone,chair,table,window,door,bridge,river,lake,grass,flowers,sky,clouds,man,woman,child,smile,standing,sitting".split(",")
 def clip():
     global _clip
@@ -121,7 +142,11 @@ def _text_vec(text):
     feed={"input_ids":np.array([ids+[0]*(77-len(ids))],np.int64),
           "attention_mask":np.array([[1]*len(ids)+[0]*(77-len(ids))],np.int64)}
     v=txt.run(None,feed)[0][0].astype(np.float64); return tuple(v/(np.linalg.norm(v) or 1))
-def text_vec(text): return np.array(_text_vec(text.strip().lower()))
+def text_vec(text):
+    t=text.strip().lower()
+    if _text_vec.cache_info().hits and t in _seen_text: _stats["text_hit"]+=1
+    _seen_text.add(t); return np.array(_text_vec(t))
+_seen_text=set()
 _label_vecs=None
 def tags_for(vec):
     global _label_vecs
@@ -173,6 +198,7 @@ def semantic_search(body):
             "confident":bool(out and out[0]["clip_score"]>=0.24)}
 
 def feedback(body):
+    _search_cache.clear()
     kind,label=body.get("kind"),body.get("label")
     if kind not in ("face","semantic") or label not in ("yes","no"):
         raise ValueError("kind face|semantic and label yes|no required")
@@ -226,6 +252,7 @@ def assign(c, e):
     return best
 
 def store(photo_id, faces, clip_vec=None, tags=None):
+    _search_cache.clear()
     with _lock, db() as c:
         c.execute("INSERT INTO photos(photo_id,created,clip,tags) VALUES(?,?,?,?) "
                   "ON CONFLICT(photo_id) DO UPDATE SET created=excluded.created,"
@@ -284,13 +311,17 @@ def search(body):
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def _send(self, code, obj):
+    def _send(self, code, obj, cache=None, ms=None):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control","no-store")
+        if cache: self.send_header("X-Cache",cache)
+        if ms is not None: self.send_header("Server-Timing",f"app;dur={ms:.1f}")
         self.send_header("Access-Control-Allow-Origin", os.environ.get("CORS_ORIGIN","*"))
         self.send_header("Access-Control-Allow-Headers",
                          "Authorization, Content-Type, X-Photo-Id")
+        self.send_header("Access-Control-Expose-Headers","X-Cache, Server-Timing")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Content-Length", str(len(b))); self.end_headers()
         self.wfile.write(b)
@@ -311,7 +342,9 @@ class H(BaseHTTPRequestHandler):
                 n = c.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
             return self._send(200, {"ok": True, "model": "yunet+sface+tinyclip40m",
                 "dim": 128, "clip_dim": 512, "indexed_faces": n,
-                "semantic": os.path.exists(f"{HERE}/models/tinyclip-vision-int8.onnx")})
+                "semantic": os.path.exists(f"{HERE}/models/tinyclip-vision-int8.onnx"),
+                "warm":_warm,"cache":{"entries":len(_cache),**_stats,
+                "text":_text_vec.cache_info()._asdict()}})
         if not self._auth(): return
         if path == "/people":
             with db() as c: return self._send(200, {"people": people_list(c)})
@@ -338,11 +371,20 @@ class H(BaseHTTPRequestHandler):
         try:
             if path == "/embed": return self._embed()
             if path == "/text-embed":
-                t0=time.time(); v=text_vec(json.loads(self._body())["text"])
+                t0=time.time(); txt=json.loads(self._body())["text"]
+                was=txt.strip().lower() in _seen_text; v=text_vec(txt)
+                ms=(time.time()-t0)*1000
                 return self._send(200,{"embedding":[round(float(x),6) for x in v],
-                    "dim":512,"ms":round((time.time()-t0)*1000,1)})
+                    "dim":512,"ms":round(ms,1),"cache":"hit" if was else "miss"},
+                    cache="HIT" if was else "MISS",ms=ms)
             if path == "/semantic-search":
-                return self._send(200,semantic_search(json.loads(self._body())))
+                body=json.loads(self._body()); key=json.dumps(body,sort_keys=True)
+                t0=time.time()
+                if key in _search_cache:
+                    _stats["search_hit"]+=1
+                    return self._send(200,_search_cache[key],cache="HIT",ms=(time.time()-t0)*1000)
+                res=semantic_search(body); _search_cache[key]=res
+                return self._send(200,res,cache="MISS",ms=(time.time()-t0)*1000)
             if path == "/feedback":
                 return self._send(200,feedback(json.loads(self._body())))
             if path == "/embed/batch": return self._embed_batch()
@@ -374,16 +416,35 @@ class H(BaseHTTPRequestHandler):
                 body = base64.b64decode(j["image_base64"])
                 photo_id = j.get("photo_id", photo_id)
             except Exception: return self._send(400, {"error": "bad base64 json"})
+        t_all=time.time(); h=hashlib.sha256(body).hexdigest()
+        hit=_cache_get(h)
+        if hit is not None:
+            _stats["embed_hit"]+=1
+            faces=[dict(f) for f in hit["faces"]]; vec=np.array(hit["clip"])
+            tags,subtitle=hit["tags"],hit["subtitle"]
+            if photo_id and _stored_hash.get(str(photo_id))!=h:
+                faces=store(str(photo_id),faces,vec,tags); _stored_hash[str(photo_id)]=h
+            ms=(time.time()-t_all)*1000
+            return self._send(200,{"photo_id":photo_id,"faces":faces,
+                "clip_embedding":hit["clip"],"tags":tags,"subtitle":subtitle,
+                "cache":"hit","hash":h[:16],
+                "ms":{"face":0,"clip":0,"total":round(ms,1)}},cache="HIT",ms=ms)
+        _stats["embed_miss"]+=1
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
         if img is None: return self._send(400, {"error": "undecodable image"})
         t0=time.time(); faces = embed(img); face_ms=(time.time()-t0)*1000
         t0=time.time(); vec=clip_images([img])[0]; clip_ms=(time.time()-t0)*1000
         tags,subtitle=tags_for(vec)
-        if photo_id: faces = store(str(photo_id), faces, vec, tags)
+        clip_list=[round(float(x),6) for x in vec]
+        _cache_put(h,{"faces":[{k:v for k,v in f.items() if k not in ("face_id","person_id")} for f in faces],
+                      "clip":clip_list,"tags":tags,"subtitle":subtitle})
+        if photo_id: faces = store(str(photo_id), faces, vec, tags); _stored_hash[str(photo_id)]=h
+        ms=(time.time()-t_all)*1000
         self._send(200, {"photo_id": photo_id, "faces": faces,
-            "clip_embedding":[round(float(x),6) for x in vec],
-            "tags":tags,"subtitle":subtitle,
-            "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1)}})
+            "clip_embedding":clip_list,
+            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],
+            "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1),"total":round(ms,1)}},
+            cache="MISS",ms=ms)
     def _embed_batch(self):
         items=json.loads(self._body()).get("images",[])[:32]
         imgs=[]
@@ -391,17 +452,33 @@ class H(BaseHTTPRequestHandler):
             img=cv2.imdecode(np.frombuffer(base64.b64decode(it["image_base64"]),np.uint8),cv2.IMREAD_COLOR)
             if img is None: return self._send(400,{"error":"undecodable image"})
             imgs.append(img)
-        t0=time.time(); vecs=clip_images(imgs); clip_ms=(time.time()-t0)*1000
+        raws=[base64.b64decode(it["image_base64"]) for it in items]
+        hashes=[hashlib.sha256(r).hexdigest() for r in raws]
+        hits=[_cache_get(h) for h in hashes]
+        miss=[i for i,x in enumerate(hits) if x is None]
+        _stats["embed_hit"]+=len(items)-len(miss); _stats["embed_miss"]+=len(miss)
+        t0=time.time()
+        vecs=[None]*len(items)
+        if miss:
+            for i,v in zip(miss,clip_images([imgs[i] for i in miss])): vecs[i]=v
+        clip_ms=(time.time()-t0)*1000
         out=[]
-        for it,img,vec in zip(items,imgs,vecs):
-            faces=embed(img); tags,subtitle=tags_for(vec)
+        for it,img,vec,hit,h in zip(items,imgs,vecs,hits,hashes):
+            if hit is not None:
+                faces=[dict(f) for f in hit["faces"]]; vec=np.array(hit["clip"])
+                tags,subtitle=hit["tags"],hit["subtitle"]
+            else:
+                faces=embed(img); tags,subtitle=tags_for(vec)
+                _cache_put(h,{"faces":[{k:v for k,v in f.items() if k not in ("face_id","person_id")} for f in faces],
+                    "clip":[round(float(x),6) for x in vec],"tags":tags,"subtitle":subtitle})
             if it.get("photo_id"): faces=store(str(it["photo_id"]),faces,vec,tags)
             out.append({"photo_id":it.get("photo_id"),"faces":faces,
                 "clip_embedding":[round(float(x),6) for x in vec],
-                "tags":tags,"subtitle":subtitle})
+                "tags":tags,"subtitle":subtitle,"cache":"hit" if hit else "miss"})
         self._send(200,{"results":out,"ms":{"clip_batch":round(clip_ms,1),
             "clip_per_photo":round(clip_ms/max(1,len(imgs)),1)}})
 
 if __name__ == "__main__":
     print(f"face api on 0.0.0.0:{PORT} auth={'on' if TOKEN else 'OFF'} db={DB}")
+    threading.Thread(target=warm,daemon=True).start()  # model warm cache
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

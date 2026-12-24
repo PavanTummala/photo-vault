@@ -148,9 +148,10 @@ for(const c of people){if(c.name&&low.includes(c.name.toLowerCase())){sel.add(c.
 q=q.replace(/\b(me|photos?|images?|show|all|of|in|the|with)\b/gi,' ').replace(/\s+/g,' ').trim();
 if(!q){render();return}
 try{status('searching meaning…');
-const r=await fetch(api()+'/text-embed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})});
+let v=JSON.parse(localStorage.getItem('pv-text-'+q.toLowerCase())||'null');
+if(!v){const r=await fetch(api()+'/text-embed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})});
 if(!r.ok)throw new Error('semantic API '+r.status);
-let v=(await r.json()).embedding;
+v=(await r.json()).embedding;try{localStorage.setItem('pv-text-'+q.toLowerCase(),JSON.stringify(v))}catch(e){}}
 const proto=JSON.parse(localStorage.getItem('pv-proto-'+q.toLowerCase())||'null');
 if(proto){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)}
 let pool=photos.filter(p=>p.clip);

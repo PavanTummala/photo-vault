@@ -95,3 +95,9 @@ Few-shot: `/semantic-search` returns `prompts[]` when clip score <0.24 or
 face score <0.52 (ambiguous band); `POST /feedback` yes/no updates the
 query prototype (semantic) or enrolls the face into the person (face).
 Web client stores its own prototype locally and teaches from Yes/No cards.
+
+Cache/latency: content-hash (SHA-256) embedding LRU cache (256 entries,
+`X-Cache: HIT/MISS`, `cache` field, ms.total), text-query LRU (512) +
+client localStorage text cache, semantic-search result cache (invalidated
+on store/feedback), model+label warm-up thread at startup (`/health.warm`,
+`/health.cache` stats), `Server-Timing` header, batch skips cached items.
