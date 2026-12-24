@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v9-light · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v10-decoupled · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -126,7 +126,7 @@ const actualFmt=p=>{const f=[...new Set((p.tiles||[]).map(t=>t.blob?.type||t.fmt
 const isAvif=p=>!!p.tiles?.length&&p.tiles.every(t=>(t.blob?.type||t.fmt)==='image/avif');
 const sizeOf=v=>!v?0:(v instanceof Blob?v.size:dataBytes(v));
 async function enter(){$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
-await idb();photos=await all('photos');people=await all('people');cluster();render();migrateTiles().then(indexPending);health();setInterval(()=>fetch(api()+'/health').catch(()=>{}),240000)}
+await idb();photos=await all('photos');people=await all('people');cluster();render();indexPending().then(()=>migrateTiles());health();setInterval(()=>fetch(api()+'/health').catch(()=>{}),240000)}
 async function health(){status('waking face server…');for(let i=0;i<18;i++){try{const r=await fetch(api()+'/health');if(r.ok){status('');return}}catch(e){}await new Promise(r=>setTimeout(r,5000))}status('face API unreachable — retrying on add')}
 function tab(t){if(t==='search')view='home';$('storage').classList.toggle('hidden',t!=='storage');render();document.querySelectorAll('nav .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t==='storage')diag()}
 const DEFAULT_API='https://photo-vault-face.onrender.com';function api(){return localStorage.getItem('pv-api')||DEFAULT_API}
@@ -177,11 +177,11 @@ async function encodeTilesQ(big,q){const tiles=[];let total=0;
 async function thumbBlob(big){const sc=Math.min(1,320/Math.max(big.width,big.height));
 const c=document.createElement('canvas');c.width=Math.round(big.width*sc);c.height=Math.round(big.height*sc);
 c.getContext('2d').drawImage(big,0,0,c.width,c.height);return await enc(c,'image/jpeg',.75)}
-async function addFiles(fs){let i=0;await Promise.all(Array.from({length:Math.min(3,fs.length)},async()=>{while(i<fs.length){const f=fs[i++];status('sealing tiles…');
-const big=await imgOf(f,2560),jpeg92=dataBytes(big.toDataURL('image/jpeg',.92)),tiles=await encodeTiles(big,jpeg92);
+async function addFiles(fs){let i=0;await Promise.all(Array.from({length:Math.min(3,fs.length)},async()=>{while(i<fs.length){const f=fs[i++];status('adding…');
+const big=await imgOf(f,2560),jpeg92=dataBytes(big.toDataURL('image/jpeg',.92)),tiles=(await encodeTilesQ(big,.8)).tiles;
 const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:await thumbBlob(big),
 tiles,tileFmt:tiles[0]?.fmt,avifTried:tiles.every(t=>t.fmt==='image/avif'),jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
-photos.push(p);await put('photos',p) }}));status('');render();indexPending()}
+photos.push(p);await put('photos',p) }}));status('finding people…');render();await indexPending();status('people ready ✓ · AVIF in background');migrateTiles()}
 // lazy recall: stitch sealed tiles only when needed (share/index), never stored decoded
 const _tileImg=new Map(),_recalled=new Map();
 function tileImage(p,t){const k=p.id+':'+t.x+','+t.y;if(_tileImg.has(k))return _tileImg.get(k);
@@ -197,7 +197,8 @@ async function fullData(p,max,q){return (await stitch(p,max)).toDataURL('image/j
 // thumb Blob: PNG/dataURL tiles, full JPEG, blur+thumb duplicates all go.
 // Errors surface in status instead of silently leaving bloated tiles behind
 // (the old migration called an undefined helper and swallowed the failure).
-async function migrateTiles(){let changed=0,done=0,total=photos.filter(p=>!isAvif(p)).length;window._avifProg=total?('converting 0/'+total+' to AVIF…'):'';
+let _migrating=null;function migrateTiles(){return _migrating||(_migrating=migrateRun().finally(()=>_migrating=null))}
+async function migrateRun(){let changed=0,done=0,total=photos.filter(p=>!isAvif(p)).length;window._avifProg=total?('AVIF background 0/'+total):'';status(window._avifProg);
 let _mi=0;await Promise.all(Array.from({length:1},async()=>{while(_mi<photos.length){const p=photos[_mi++];const legacy=p.full||p.blur||typeof p.thumb==='string'||
  (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity))||(p.tiles&&!isAvif(p));
  if(!legacy)continue;
@@ -208,7 +209,7 @@ let _mi=0;await Promise.all(Array.from({length:1},async()=>{while(_mi<photos.len
   if(nt.every(t=>t.fmt==='image/avif')||!p.tiles||nBytes<blobBytes(p)){p.tiles=nt}
   p.tileFmt=actualFmt(p);p.avifTried=isAvif(p); // fallback JPEG must retry next open, never mark done
   p.thumb=await thumbBlob(big);delete p.full;delete p.blur;
-  await put('photos',p);changed++;done++;window._avifProg='converting '+done+'/'+total+' to AVIF…';status(window._avifProg);render();
+  await put('photos',p);changed++;done++;window._avifProg='AVIF background '+done+'/'+total;status(window._avifProg);render();
   if(!$('storage').classList.contains('hidden'))diag()}
  catch(e){status('shrink failed: '+e.message)}}}));
 window._avifProg='';if(changed&&photos.every(isAvif)){localStorage.removeItem('pv-avif-error');status('AVIF done ✓')}else if(changed)status('converted some — tap Convert to AVIF now in Storage')}
