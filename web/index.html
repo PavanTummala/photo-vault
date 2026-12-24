@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v4-avif-api · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v5-avif-force · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -122,6 +122,8 @@ const _srcCache=new WeakMap();
 function srcOf(v){if(!v)return '';if(typeof v==='string')return v;
 if(!_srcCache.has(v))_srcCache.set(v,URL.createObjectURL(v));return _srcCache.get(v)}
 const thumbUrl=p=>srcOf(p.thumb);
+const actualFmt=p=>{const f=[...new Set((p.tiles||[]).map(t=>t.blob?.type||t.fmt).filter(Boolean))];return f.length===1?f[0]:f.length?'mixed':p.tileFmt};
+const isAvif=p=>!!p.tiles?.length&&p.tiles.every(t=>(t.blob?.type||t.fmt)==='image/avif');
 const sizeOf=v=>!v?0:(v instanceof Blob?v.size:dataBytes(v));
 async function enter(){$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
 await idb();photos=await all('photos');people=await all('people');cluster();render();health();migrateTiles().then(indexPending)}
@@ -178,7 +180,7 @@ c.getContext('2d').drawImage(big,0,0,c.width,c.height);return await enc(c,'image
 async function addFiles(fs){for(const f of fs){status('sealing tiles…');
 const big=await imgOf(f,2560),jpeg92=dataBytes(big.toDataURL('image/jpeg',.92)),tiles=await encodeTiles(big,jpeg92);
 const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:await thumbBlob(big),
-tiles,tileFmt:tiles[0]?.fmt,jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
+tiles,tileFmt:tiles[0]?.fmt,avifTried:tiles.every(t=>t.fmt==='image/avif'),jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
 photos.push(p);await put('photos',p)}status('');render();indexPending()}
 // lazy recall: stitch sealed tiles only when needed (share/index), never stored decoded
 const _tileImg=new Map(),_recalled=new Map();
@@ -197,12 +199,14 @@ async function fullData(p,max,q){return (await stitch(p,max)).toDataURL('image/j
 // (the old migration called an undefined helper and swallowed the failure).
 async function migrateTiles(){let changed=0;
 for(const p of photos){const legacy=p.full||p.blur||typeof p.thumb==='string'||
- (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity))||(p.tiles&&p.tileFmt!=='image/avif'&&!p.avifTried);
+ (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity))||(p.tiles&&!isAvif(p));
  if(!legacy)continue;
  try{status('shrinking vault…');const big=await stitch(p);_tileImg.clear();
   p.orig=p.orig||p.origSize||p.originalSize||p.size||p.jpeg92||dataBytes(p.full);p.origSize=p.orig;
   p.jpeg92=p.jpeg92||dataBytes(big.toDataURL('image/jpeg',.92));
-  p.tiles=await encodeTiles(big,p.jpeg92);p.tileFmt=p.tiles[0]?.fmt;p.avifTried=true;
+  const nt=await encodeTiles(big,p.jpeg92);const nBytes=nt.reduce((a,t)=>a+t.blob.size,0);
+  if(nt.every(t=>t.fmt==='image/avif')||!p.tiles||nBytes<blobBytes(p)){p.tiles=nt}
+  p.tileFmt=actualFmt(p);p.avifTried=isAvif(p); // fallback JPEG must retry next open, never mark done
   p.thumb=await thumbBlob(big);delete p.full;delete p.blur;
   await put('photos',p);changed++;render();
   if(!$('storage').classList.contains('hidden'))diag()}
@@ -436,7 +440,7 @@ function fmtB(b){if(b>=1073741824)return (b/1073741824).toFixed(2)+' GB';if(b>=1
 const dataBytes=u=>u?Math.round((u.length-u.indexOf(',')-1)*.75):0;
 function blobBytes(p){return sizeOf(p.blur)+sizeOf(p.thumb)+(p.tiles||[]).reduce((a,t)=>a+(t.blob?t.blob.size:dataBytes(t.data)),0)+(p.tiles?0:dataBytes(p.full))}
 function diag(){const rows=photos.map(p=>{const comp=blobBytes(p);
-const jpeg=p.jpeg92||dataBytes(p.full)||comp;return {p,orig:p.orig||p.origSize||p.originalSize||p.size||jpeg,comp,jpeg,fmt:(p.tileFmt||'jpeg').replace('image/','').toUpperCase()}});
+const jpeg=p.jpeg92||dataBytes(p.full)||comp;return {p,orig:p.orig||p.origSize||p.originalSize||p.size||jpeg,comp,jpeg,fmt:(actualFmt(p)||'jpeg').replace('image/','').toUpperCase()}});
 const orig=rows.reduce((t,r)=>t+r.orig,0),comp=rows.reduce((t,r)=>t+r.comp,0),jpeg=rows.reduce((t,r)=>t+r.jpeg,0);
 const saved=Math.max(0,orig-comp),savedPct=orig?Math.round(saved/orig*100):0;
 const vsJpeg=jpeg?Math.round((1-comp/jpeg)*100):0;
@@ -449,7 +453,7 @@ const monthVsJpeg=jpeg?Math.max(0,Math.round((1-avgMonth/jpeg)*100)):0;
 $('diag').innerHTML=photos.length?`
 <div class="hero"><div class="big">${savedPct}%</div>
 <div class="lab">saved · ${fmtB(saved)}</div>
-<div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${rows[0].fmt} tiles</div></div>
+<div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
 <div class="card month" style="text-align:center"><div class="pct">${monthPct}% less</div>
 <div>than gallery, over a month</div>
 <small>blur at rest · opened once a week · little revealed<br>${vsJpeg}% smaller than JPEG · ${monthVsJpeg}% less than Google-style compression monthly</small></div>
@@ -462,7 +466,7 @@ const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(
 const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length-bg} clear: ${cls.filter(x=>x!=='unassigned').join(', ')||'none'}${bg?` · ${bg} background ignored`:''}`}).join('<br>');
 $('diagdetails').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
 <small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster.</small><br>
-${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: one small thumb + sealed binary ${rows[0]?.fmt||'JPEG'} tiles (640px; AVIF via API, local JPEG/WebP fallback offline), decoded only where scratched; share stitches JPEG q92</p>`}
+${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: one small thumb + sealed binary ${[...new Set(rows.map(r=>r.fmt))].join('+')||'JPEG'} tiles (640px; AVIF via API, local JPEG/WebP fallback offline), decoded only where scratched; share stitches JPEG q92</p>`}
 async function clearVault(){if(!confirm('Clear ALL photos, people and caches in this browser and start fresh?'))return;
 await wipeAll();location.href=location.pathname+'?v=final'}
 </script></body></html>
