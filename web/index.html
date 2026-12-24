@@ -98,7 +98,7 @@ const tx=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const all=s=>new Promise(r=>{const o=[];tx(s).openCursor().onsuccess=e=>{const c=e.target.result;c?(o.push(c.value),c.continue()):r(o)}});
 const put=(s,v)=>new Promise(r=>tx(s,'readwrite').put(v).onsuccess=r);
 async function enter(){$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
-await idb();photos=await all('photos');people=await all('people');render();health();indexPending()}
+await idb();photos=await all('photos');people=await all('people');cluster();render();health();indexPending()}
 async function health(){status('waking face server…');for(let i=0;i<18;i++){try{const r=await fetch(api()+'/health');if(r.ok){status('');return}}catch(e){}await new Promise(r=>setTimeout(r,5000))}status('face API unreachable — retrying on add')}
 function tab(t){if(t==='search')view='home';$('storage').classList.toggle('hidden',t!=='storage');render();document.querySelectorAll('nav .tab').forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t==='storage')diag()}
 const DEFAULT_API='https://photo-vault-face.onrender.com';function api(){return localStorage.getItem('pv-api')||DEFAULT_API}
@@ -162,7 +162,7 @@ else if(taught[key]!=='no'&&s>=.16&&m>=.34&&teachPrompts.length<3)
 teachPrompts.push({photoId:b.items[0].p.id,key,sim:+s.toFixed(2),merge:true,clusterPhotos:[...new Set(a.items.map(x=>x.p.id))]})}
 people=cs.filter(c=>c.items.length).map(c=>{c.photos=[...new Set(c.items.map(i=>i.p.id))];
 for(const i of c.items)i.f.cluster=c.id;delete c.items;return c});
-people.forEach(c=>put('people',c))}
+try{tx('people','readwrite').clear()}catch(e){}people.forEach(c=>put('people',c))}
 async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value.trim();
 if(!f||!name)throw new Error('Photo and name required');
 const c=await imgOf(f,1600),faces=(await embed(c.toDataURL('image/jpeg',.85))).faces;
@@ -170,7 +170,7 @@ if(!faces.length)throw new Error('No face found — try a clearer photo');
 const e=faces[0].embedding;let best=null,bs=.34;
 for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(e,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
-await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
+await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+strictPhotos(best.id).length+' photos')}catch(e){$('perr').textContent=e.message}}
 async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1600),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.34;for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(fs[0].embedding,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
 function showAll(){sel.clear();$('q').value='';ranked=null;prompts=[];view='results';render()}
 let ranked=null,prompts=[],teachPrompts=[];
@@ -192,7 +192,8 @@ if(proto){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)
 let pool=photos.filter(p=>p.clip);
 if(sel.size)pool=pool.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
 ranked=pool.map(p=>({p,s:sim(v,p.clip)})).sort((a,b)=>b.s-a.s);
-prompts=ranked.filter(x=>x.s<.24).slice(0,3).map(x=>({photo_id:x.p.id,query:q,score:x.s,question:`Is this “${q}”?`}));
+if(sel.size)ranked=ranked.filter(x=>x.s>=.24); // person results: strict members only, no maybe/closest
+prompts=sel.size?[]:ranked.filter(x=>x.s<.24).slice(0,3).map(x=>({photo_id:x.p.id,query:q,score:x.s,question:`Is this “${q}”?`}));
 status(ranked.length&&ranked[0].s>=.24?'':'not sure — teach me below');render()}
 catch(e){status(e.message)}}
 async function teach(pid,query,yes){const p=photos.find(x=>x.id===pid);if(!p||!p.clip)return;
@@ -208,7 +209,12 @@ function isTiny(p,f){if(!f.bbox)return false;const W=p.faceW||p.w||1280;return f
 function clusterHasReal(c){return photos.some(p=>(p.faces||[]).some(f=>f.cluster===c.id&&!isTiny(p,f)))}
 function mainPeople(){return people.filter(c=>(c.name||c.photos.length>=2)&&clusterHasReal(c))}
 function otherPeople(){const m=new Set(mainPeople().map(c=>c.id));return people.filter(c=>!m.has(c.id))}
-function chipHtml(c,i){return `<button class="chip ${sel.has(c.id)?'sel':''}" onclick="toggle('${c.id}')"><span class="ava" data-ava="${c.id}">${(c.name||'P')[0]}</span>${c.name||'Person '+(i+1)} · ${Math.min(photos.length,new Set(c.photos).size)} photo${c.photos.length==1?'':'s'}</button>`}
+function strictPhotos(id){return photos.filter(p=>(p.faces||[]).some(f=>f.cluster===id))} // only indexed face in cluster counts
+function personLabel(c){if(c.name)return c.name;const mp=mainPeople(),op=otherPeople();const i=mp.indexOf(c);return 'Person '+((i>=0?i:mp.length+op.indexOf(c))+1)}
+function overlapNote(c){const mine=new Set(strictPhotos(c.id).map(p=>p.id));let best=null;
+for(const o of mainPeople()){if(o.id===c.id)continue;const n=strictPhotos(o.id).filter(p=>mine.has(p.id)).length;
+if(n&&(!best||n>best.n||(n===best.n&&n===mine.size&&strictPhotos(o.id).length>strictPhotos(best.o.id).length)))best={o,n}}return best?` · with ${personLabel(best.o)} in ${best.n}`:''}
+function chipHtml(c,i){const n=strictPhotos(c.id).length;return `<button class="chip ${sel.has(c.id)?'sel':''}" onclick="toggle('${c.id}')"><span class="ava" data-ava="${c.id}">${(c.name||'P')[0]}</span><span>${personLabel(c)} · ${n} photo${n==1?'':'s'}<small style="display:block;font-size:14px">${overlapNote(c).replace(/^ · /,'')||'only this person'}</small></span></button>`}
 function paintAvatars(){document.querySelectorAll('[data-ava]').forEach(el=>{const id=el.dataset.ava;let best=null;
 for(const p of photos)for(const f of p.faces||[]){if(f.cluster!==id)continue;
 const q=(f.rel_w||(f.bbox?p.faceW?f.bbox[2]/p.faceW:0:0))*(f.score||.5);
@@ -220,9 +226,8 @@ const c=document.createElement('canvas');c.width=c.height=96;
 c.getContext('2d').drawImage(im,cx-side/2,cy-side/2,side,side,0,0,96,96);
 el.style.backgroundImage=`url(${c.toDataURL('image/jpeg',.85)})`;el.style.backgroundSize='cover';el.textContent=''};
 im.src=p.full})}
-function results(){if(ranked)return ranked.map(x=>x.p);
-let r=photos;const q=$('q').value.toLowerCase().trim();
-if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
+function results(){let r=ranked?ranked.map(x=>x.p):photos;
+if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id))); // strict: indexed face in every selected cluster
 return r}
 function render(){$('api').value=api();
 $('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
@@ -243,12 +248,12 @@ $('try').innerHTML=[['all photos',`$('q').value='all photos';search()`],
 $('showall').textContent='Show all · '+photos.length+' in vault →';
 paintAvatars();
 if(view==='results'){const r=results();
-const names=[...sel].map(id=>{const c=people.find(c=>c.id===id);return c?(c.name||'Person '+(mp.indexOf(c)+1)):''}).filter(Boolean);
+const names=[...sel].map(id=>{const c=people.find(c=>c.id===id);return c?personLabel(c):''}).filter(Boolean);
 $('rhead').textContent=(names.length?names.join(' and '):($('q').value.trim()||'all'))+' · '+r.length+' photo'+(r.length==1?'':'s');
 $('grid').innerHTML=r.length?'':'<p class=empty>Nothing here yet.</p>';
 $('prompt').innerHTML=prompts.map(x=>`<div class="card" style="margin:10px 0;padding:14px 18px">${x.question} <button class="btn" onclick="teach('${x.photo_id}','${x.query.replace(/'/g,'')}',true)">Yes</button> <button class="ghost" onclick="teach('${x.photo_id}','${x.query.replace(/'/g,'')}',false)">No</button></div>`).join('');
 r.forEach(p=>$('grid').append(tile(p)))}}
-function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);view=sel.size?'results':'home';render()}
+function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);ranked=null;prompts=[];$('q').value='';view=sel.size?'results':'home';render()}
 const SHARE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8.5 6.5M12 3l3.5 3.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
 const DL='<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
 function acts(p){const a=document.createElement('div');a.className='acts';
@@ -288,7 +293,11 @@ async function downloadPhoto(p){const f=await photoFile(p),a=document.createElem
 a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 status('decoded · '+(p.w||'')+'×'+(p.h||''))}
 function diag(){const faces=photos.flatMap(p=>p.faces||[]);
+const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
+return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length} face${fs.length==1?'':'s'}: ${cls.join(', ')||'none'}`}).join('<br>');
 $('diag').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
+<small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster. Group photos count for everyone in them, so people counts can overlap.</small><br>
+${perPhoto}<br>
 Face API: ${api()}<br>Stored: up to 2560px JPEG q92 · decode exports that full stored image<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
 async function clearVault(){if(!confirm('Clear all photos and people in this browser?'))return;
 tx('photos','readwrite').clear();tx('people','readwrite').clear();photos=[];people=[];render()}
