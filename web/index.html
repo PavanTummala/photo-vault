@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v3-binary · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v4-avif-api · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -146,7 +146,16 @@ const g=x.createLinearGradient(0,0,32,32);g.addColorStop(0,'#c33');g.addColorSto
 x.fillStyle=g;x.fillRect(0,0,32,32);_codecOk[f]=!!await enc(c,f,.8);return _codecOk[f]}
 async function tileCandidates(){const all=[['image/avif',.55],['image/webp',.8],['image/jpeg',.8]],out=[];
 for(const c of all)if(await canEncode(c[0]))out.push(c);return out.length?out:[['image/jpeg',.8]]}
-async function encodeTiles(big,jpeg92){
+async function avifTiles(big){try{status('encoding AVIF…');
+ const src=await new Promise(r=>big.toBlob(r,'image/jpeg',.92));
+ const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),120000);
+ const r=await fetch(api()+'/avif?quality=60&tile=640&speed=6',{method:'POST',
+  headers:{'Content-Type':'image/jpeg'},body:src,signal:ctl.signal});clearTimeout(to);
+ if(!r.ok)throw new Error('avif '+r.status);const j=await r.json();
+ return j.tiles.map(t=>({x:t.x,y:t.y,w:t.w,h:t.h,fmt:'image/avif',
+  blob:new Blob([Uint8Array.from(atob(t.data_base64),c=>c.charCodeAt(0))],{type:'image/avif'})}))}
+ catch(e){status('AVIF API offline — local tiles');return null}}
+async function encodeTiles(big,jpeg92){const av=await avifTiles(big);if(av)return av;
  const cands=await tileCandidates();let tiles=[],total=0;
  for(let y=0;y<big.height;y+=TILE)for(let x=0;x<big.width;x+=TILE){
   const w=Math.min(TILE,big.width-x),h=Math.min(TILE,big.height-y),c=document.createElement('canvas');
@@ -188,12 +197,12 @@ async function fullData(p,max,q){return (await stitch(p,max)).toDataURL('image/j
 // (the old migration called an undefined helper and swallowed the failure).
 async function migrateTiles(){let changed=0;
 for(const p of photos){const legacy=p.full||p.blur||typeof p.thumb==='string'||
- (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity));
+ (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity))||(p.tiles&&p.tileFmt!=='image/avif'&&!p.avifTried);
  if(!legacy)continue;
  try{status('shrinking vault…');const big=await stitch(p);_tileImg.clear();
   p.orig=p.orig||p.origSize||p.originalSize||p.size||p.jpeg92||dataBytes(p.full);p.origSize=p.orig;
   p.jpeg92=p.jpeg92||dataBytes(big.toDataURL('image/jpeg',.92));
-  p.tiles=await encodeTiles(big,p.jpeg92);p.tileFmt=p.tiles[0]?.fmt;
+  p.tiles=await encodeTiles(big,p.jpeg92);p.tileFmt=p.tiles[0]?.fmt;p.avifTried=true;
   p.thumb=await thumbBlob(big);delete p.full;delete p.blur;
   await put('photos',p);changed++;render();
   if(!$('storage').classList.contains('hidden'))diag()}
@@ -453,7 +462,7 @@ const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(
 const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length-bg} clear: ${cls.filter(x=>x!=='unassigned').join(', ')||'none'}${bg?` · ${bg} background ignored`:''}`}).join('<br>');
 $('diagdetails').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
 <small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster.</small><br>
-${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: one small thumb + sealed binary ${rows[0]?.fmt||'JPEG'} tiles (640px; Safari canvas cannot encode AVIF/WebP, Chrome uses WebP), decoded only where scratched; share stitches JPEG q92</p>`}
+${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: one small thumb + sealed binary ${rows[0]?.fmt||'JPEG'} tiles (640px; AVIF via API, local JPEG/WebP fallback offline), decoded only where scratched; share stitches JPEG q92</p>`}
 async function clearVault(){if(!confirm('Clear ALL photos, people and caches in this browser and start fresh?'))return;
 await wipeAll();location.href=location.pathname+'?v=final'}
 </script></body></html>

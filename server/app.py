@@ -18,6 +18,7 @@ POST /semantic-search {"text":"black jacket","person_id":3?,"face_embedding":[51
   -> face intersect (sim>=0.42) ranked 0.8*clip+0.2*face; vectors never added
 POST /embed/batch {"images":[{"photo_id":X,"image_base64":...}]} batched CLIP
 Zero-shot first; ambiguous band -> prompts[] few-shot questions in results.
+POST /avif raw image OR JSON {image_base64,quality?,tile?,speed?} -> AVIF tiles (cached, photo not stored)
 POST /feedback {"kind":"face|semantic","photo_id":X,"person_id":3?,
   "query":"black jacket"?,"label":"yes|no"} -> updates prototype/threshold;
   face yes reassigns that photo's nearest face to the person.
@@ -26,7 +27,7 @@ GET  /health -> {"ok":true,"model":"yunet+edgeface-xs+mobileclip2-s0",...}
 Auth: Authorization: Bearer $FACE_API_TOKEN (required if env set, except /health).
 DB: $FACE_DB or ./faces.db beside this file. EdgeFace cosine >= 0.42 = cluster assign (benchmark-stable 0.30-0.50).
 """
-import base64, collections, functools, hashlib, hmac, json, os, sqlite3, threading, time
+import base64, collections, io, math, functools, hashlib, hmac, json, os, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 import cv2, numpy as np
@@ -349,6 +350,39 @@ def search(body):
                     "person_id": r["person_id"]}
     return sorted(best.values(), key=lambda x: -x["score"])[:limit]
 
+_avif_cache=collections.OrderedDict(); _avif_lock=threading.Lock()
+def avif_tiles(body,quality=60,tile=640,speed=6):
+    key=hashlib.sha256(body).hexdigest()+f":{quality}:{tile}:{speed}"
+    with _avif_lock:
+        v=_avif_cache.get(key)
+        if v is not None: _avif_cache.move_to_end(key); return v,True
+    from PIL import Image, ImageOps
+    import pillow_avif  # noqa: registers AVIF encoder (libavif)
+    im=ImageOps.exif_transpose(Image.open(io.BytesIO(body))).convert("RGB")
+    im.thumbnail((2560,2560),Image.LANCZOS)
+    jb=io.BytesIO(); im.save(jb,"JPEG",quality=92)
+    tiles=[]; total=0; mse=0.0; npix=0; t0=time.time()
+    for y in range(0,im.height,tile):
+        for x in range(0,im.width,tile):
+            crop=im.crop((x,y,min(im.width,x+tile),min(im.height,y+tile)))
+            b=io.BytesIO(); crop.save(b,"AVIF",quality=quality,speed=speed)
+            data=b.getvalue(); total+=len(data)
+            dec=Image.open(io.BytesIO(data)).convert("RGB")
+            a=np.asarray(crop,np.float64); d=np.asarray(dec.resize(crop.size),np.float64)
+            mse+=float(((a-d)**2).sum()); npix+=a.size
+            tiles.append({"x":x,"y":y,"w":crop.width,"h":crop.height,
+                "fmt":"image/avif","bytes":len(data),
+                "data_base64":base64.b64encode(data).decode()})
+    psnr=round(10*math.log10(255*255/(mse/npix)),2) if mse else 99.0
+    out={"tiles":tiles,"w":im.width,"h":im.height,"tile":tile,"quality":quality,
+        "avif_bytes":total,"jpeg92_bytes":jb.tell(),
+        "smaller_pct":round(100*(1-total/jb.tell()),1),"psnr_db":psnr,
+        "ms":round((time.time()-t0)*1000,1),"cache":"miss"}
+    with _avif_lock:
+        _avif_cache[key]=out
+        while len(_avif_cache)>32: _avif_cache.popitem(last=False)
+    return out,False
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, obj, cache=None, ms=None):
@@ -382,7 +416,7 @@ class H(BaseHTTPRequestHandler):
                 n = c.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
             return self._send(200, {"ok": True, "model": "yunet+edgeface-xs+mobileclip2-s0",
                 "dim": 512, "clip_dim": 512, "indexed_faces": n,
-                "semantic": os.path.exists(f"{HERE}/models/mobileclip2-vision.onnx"),
+                "avif": True, "semantic": os.path.exists(f"{HERE}/models/mobileclip2-vision.onnx"),
                 "warm":_warm,"cache":{"entries":len(_cache),**_stats,
                 "text":_text_vec.cache_info()._asdict()}})
         if not self._auth(): return
@@ -409,6 +443,7 @@ class H(BaseHTTPRequestHandler):
         if not self._auth(): return
         path = urlparse(self.path).path
         try:
+            if path == "/avif": return self._avif()
             if path == "/embed": return self._embed()
             if path == "/text-embed":
                 t0=time.time(); txt=json.loads(self._body())["text"]
@@ -446,6 +481,18 @@ class H(BaseHTTPRequestHandler):
         except (ValueError, KeyError, json.JSONDecodeError) as e:
             self._send(400, {"error": str(e)})
         except Exception as e: self._send(500, {"error": str(e)})
+    def _avif(self):
+        body=self._body(); q=parse_qs(urlparse(self.path).query)
+        quality=int((q.get("quality") or [60])[0]); tile=int((q.get("tile") or [640])[0])
+        speed=int((q.get("speed") or [6])[0])
+        if self.headers.get("Content-Type","").startswith("application/json"):
+            j=json.loads(body); body=base64.b64decode(j["image_base64"])
+            quality=int(j.get("quality",quality)); tile=int(j.get("tile",tile)); speed=int(j.get("speed",speed))
+        quality=max(1,min(100,quality)); tile=max(128,min(1024,tile)); speed=max(0,min(10,speed))
+        t0=time.time(); out,hit=avif_tiles(body,quality,tile,speed)
+        out=dict(out); out["cache"]="hit" if hit else "miss"
+        if hit: out["ms"]=round((time.time()-t0)*1000,1)
+        return self._send(200,out,cache="HIT" if hit else "MISS",ms=out["ms"])
     def _embed(self):
         body, photo_id = self._body(), None
         q = parse_qs(urlparse(self.path).query)
