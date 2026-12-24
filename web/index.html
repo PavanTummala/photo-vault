@@ -441,20 +441,10 @@ function diag(){const rows=photos.map(p=>{const comp=blobBytes(p);
 const jpeg=p.jpeg92||dataBytes(p.full)||comp;return {p,orig:p.orig||p.origSize||p.originalSize||p.size||jpeg,comp,jpeg,fmt:(actualFmt(p)||'jpeg').replace('image/','').toUpperCase()}});
 const orig=rows.reduce((t,r)=>t+r.orig,0),comp=rows.reduce((t,r)=>t+r.comp,0),jpeg=rows.reduce((t,r)=>t+r.jpeg,0);
 const saved=Math.max(0,orig-comp),savedPct=orig?Math.round(saved/orig*100):0;
-const vsJpeg=jpeg?Math.round((1-comp/jpeg)*100):0;
-// Monthly lazy model: resting = blur+sealed tiles. Opened/shared once a week,
-// ~15% revealed for 1 day (decoded JPEG of that region), then back to blur.
-// Gallery/Google saver holds full compressed photo all month.
-const REVEAL=.15,avgMonth=rows.reduce((t,r)=>t+r.comp+(REVEAL*r.jpeg)/7,0);
-const monthPct=orig?Math.max(0,Math.round((1-avgMonth/orig)*100)):0;
-const monthVsJpeg=jpeg?Math.max(0,Math.round((1-avgMonth/jpeg)*100)):0;
 $('diag').innerHTML=photos.length?`
 <div class="hero"><div class="big">${savedPct}%</div>
 <div class="lab">saved · ${fmtB(saved)}</div>
 <div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
-<div class="card month" style="text-align:center"><div class="pct">${monthPct}% less</div>
-<div>than gallery, over a month</div>
-<small>blur at rest · opened once a week · little revealed<br>${vsJpeg}% smaller than JPEG · ${monthVsJpeg}% less than Google-style compression monthly</small></div>
 ${rows.some(r=>r.fmt!=='AVIF')?`<div class="card" style="text-align:center"><b>${window._avifProg||'AVIF conversion pending'}</b><br><small>${localStorage.getItem('pv-avif-error')||''}</small><br><button class="btn" onclick="migrateTiles().then(diag)">Convert to AVIF now</button></div>`:''}
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${thumbUrl(r.p)}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
