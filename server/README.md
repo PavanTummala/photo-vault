@@ -1,6 +1,6 @@
 # Photo Vault — Face API (MacBook server)
 
-YuNet detection + SFace 128-d embeddings (OpenCV Zoo, Apache-2.0),
+YuNet + SFace face (Apache-2.0) + TinyCLIP-40M semantic (MIT, int8 vision/fp32 text),
 indexed in SQLite on the Mac. **Photos are never stored** — only face
 embeddings + bounding boxes, keyed by the app's `photo_id`.
 
@@ -88,3 +88,5 @@ at the lower threshold, or named/merged later.
 .venv/bin/python test_embed.py photo1.jpg photo2.jpg  # faces + pairwise sim
 .venv/bin/python test_index.py photo*.jpg             # index + clusters + search
 ```
+
+Semantic: `POST /text-embed {text}`, `POST /semantic-search {text, person_id|face_embedding}` (face intersect ≥0.42, rank 0.8·CLIP+0.2·face), `POST /embed/batch`. `/embed` also returns `clip_embedding`, zero-shot `tags`/`subtitle`, timings.

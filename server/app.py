@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photo Vault face API — YuNet detect + SFace embed + SQLite index.
+"""Photo Vault face+semantic API — YuNet/SFace + TinyCLIP-40M (MIT).
 Run: FACE_API_TOKEN=secret python3 app.py   (binds 0.0.0.0:8765)
 Photos are never stored; only face embeddings + bbox are indexed.
 
@@ -13,14 +13,20 @@ POST /search {"embedding":[128]} OR {"person_id": 3} (alias cluster_id)
              optional {"threshold": 0.363, "limit": 100}
   -> {"results":[{photo_id, score, face_id, person_id}]} ranked desc
 DELETE /photos/{photo_id} -> {"deleted": photo_id, "faces": n}
-GET  /health -> {"ok":true,"model":"yunet+sface","dim":128,"indexed_faces":n}
+POST /text-embed {"text":"black jacket"} -> {"embedding":[512],"ms":n} (LRU cached)
+POST /semantic-search {"text":"black jacket","person_id":3?,"face_embedding":[128]?}
+  -> face intersect (sim>=0.42) ranked 0.8*clip+0.2*face; vectors never added
+POST /embed/batch {"images":[{"photo_id":X,"image_base64":...}]} batched CLIP
+/embed also returns clip_embedding[512], tags, subtitle (zero-shot, not generative)
+GET  /health -> {"ok":true,"model":"yunet+sface+tinyclip40m",...}
 Auth: Authorization: Bearer $FACE_API_TOKEN (required if env set, except /health).
 DB: $FACE_DB or ./faces.db beside this file. Cosine >= 0.363 = same person.
 """
-import base64, hmac, json, os, sqlite3, threading, time
+import base64, functools, hmac, json, os, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 import cv2, numpy as np
+import semantic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = os.environ.get("FACE_API_TOKEN", "")
@@ -49,7 +55,17 @@ with db() as c:
       person_id INTEGER REFERENCES people(id), bbox TEXT, landmarks TEXT,
       score REAL, quality REAL, embedding BLOB);
     CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
-    CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);""")
+    CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
+    CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY, kind TEXT,
+      photo_id TEXT, person_id INTEGER, query TEXT, label TEXT, created REAL);
+    CREATE TABLE IF NOT EXISTS prototypes(key TEXT PRIMARY KEY, vec BLOB,
+      yes INTEGER DEFAULT 0, no INTEGER DEFAULT 0);""")
+    cols={r[1] for r in c.execute("PRAGMA table_info(photos)")}
+    for col,typ in [("semantic","BLOB"),("caption","TEXT"),("labels","TEXT")]:
+        if col not in cols: c.execute(f"ALTER TABLE photos ADD COLUMN {col} {typ}")
+    cols={r[1] for r in c.execute("PRAGMA table_info(photos)")}
+    if "clip" not in cols: c.execute("ALTER TABLE photos ADD COLUMN clip BLOB")
+    if "tags" not in cols: c.execute("ALTER TABLE photos ADD COLUMN tags TEXT")
 
 def embed(img):
     h, w = img.shape[:2]
@@ -72,6 +88,74 @@ def embed(img):
                 "embedding": [round(float(v), 6) for v in e]})
     return out
 
+# --- TinyCLIP-40M semantic (MIT): int8 vision, fp32 text (int8 text -15pt R@1)
+_clip=None; _clip_lock=threading.Lock()
+LABELS="black jacket,leather jacket,white shirt,striped shirt,sunglasses,portrait,selfie,group photo,family,friends,coffee shop,cafe,restaurant,biryani,food,beach,sea,mountain,temple,golden dome,garden,trees,park,street,city,building,office,home,kitchen,car,motorcycle,bicycle,birthday,cake,wedding,party,night,sunset,rain,dog,cat,bird,book,computer,phone,chair,table,window,door,bridge,river,lake,grass,flowers,sky,clouds,man,woman,child,smile,standing,sitting".split(",")
+def clip():
+    global _clip
+    if _clip is None:
+        with _clip_lock:
+            if _clip is None:
+                import onnxruntime as ort
+                from tokenizers import Tokenizer
+                so=ort.SessionOptions(); so.intra_op_num_threads=max(1,os.cpu_count() or 1)
+                m=f"{HERE}/models"
+                _clip=(ort.InferenceSession(f"{m}/tinyclip-vision-int8.onnx",so,providers=["CPUExecutionProvider"]),
+                       ort.InferenceSession(f"{m}/tinyclip-text-fp32.onnx",so,providers=["CPUExecutionProvider"]),
+                       Tokenizer.from_file(f"{m}/tinyclip-tokenizer.json"))
+    return _clip
+_MEAN=np.array([.48145466,.4578275,.40821073],np.float32); _STD=np.array([.26862954,.26130258,.27577711],np.float32)
+def _prep(img):
+    im=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); h,w=im.shape[:2]; sc=224/min(h,w)
+    im=cv2.resize(im,(round(w*sc),round(h*sc)),interpolation=cv2.INTER_AREA)
+    y,x=(im.shape[0]-224)//2,(im.shape[1]-224)//2
+    im=im[y:y+224,x:x+224].astype(np.float32)/255
+    return ((im-_MEAN)/_STD).transpose(2,0,1)
+def clip_images(imgs):
+    vis,_,_=clip(); batch=np.stack([_prep(i) for i in imgs])
+    v=vis.run(None,{"pixel_values":batch})[0].astype(np.float64)
+    return v/np.linalg.norm(v,axis=1,keepdims=True)
+@functools.lru_cache(maxsize=512)
+def _text_vec(text):
+    _,txt,tok=clip(); ids=tok.encode(text).ids[:77]
+    feed={"input_ids":np.array([ids+[0]*(77-len(ids))],np.int64),
+          "attention_mask":np.array([[1]*len(ids)+[0]*(77-len(ids))],np.int64)}
+    v=txt.run(None,feed)[0][0].astype(np.float64); return tuple(v/(np.linalg.norm(v) or 1))
+def text_vec(text): return np.array(_text_vec(text.strip().lower()))
+_label_vecs=None
+def tags_for(vec):
+    global _label_vecs
+    if _label_vecs is None: _label_vecs=np.stack([text_vec(x) for x in LABELS])
+    s=_label_vecs@vec; idx=np.argsort(-s)[:3]
+    tags=[{"label":LABELS[i],"score":round(float(s[i]),4)} for i in idx]
+    return tags, ", ".join(t["label"] for t in tags)
+def semantic_search(body):
+    text=(body.get("text") or "").strip()
+    if not text: raise ValueError("text required")
+    q=text_vec(text); limit=int(body.get("limit",100))
+    face_q=None
+    with db() as c:
+        if body.get("face_embedding"):
+            face_q=[np.array(body["face_embedding"],dtype=np.float64)]
+        elif body.get("person_id") is not None:
+            face_q=[_vec(r["embedding"]) for r in c.execute(
+                "SELECT embedding FROM faces WHERE person_id=?",(body["person_id"],))]
+            if not face_q: raise LookupError("person has no faces")
+        face_best={}
+        if face_q:
+            for r in c.execute("SELECT photo_id,embedding FROM faces"):
+                s=max(float(x@_vec(r["embedding"])) for x in face_q)
+                face_best[r["photo_id"]]=max(s,face_best.get(r["photo_id"],-1))
+        out=[]
+        for r in c.execute("SELECT photo_id,clip,tags FROM photos WHERE clip IS NOT NULL"):
+            cs=float(q@_vec(r["clip"])); fs=face_best.get(r["photo_id"])
+            if face_q and (fs is None or fs<0.42): continue  # intersect, not add
+            out.append({"photo_id":r["photo_id"],"clip_score":round(cs,4),
+                "face_score":round(fs,4) if fs is not None else None,
+                "score":round(0.8*cs+0.2*fs,4) if fs is not None else round(cs,4),
+                "tags":json.loads(r["tags"] or "[]")})
+    return sorted(out,key=lambda x:-x["score"])[:limit]
+
 def _vec(blob): return np.frombuffer(blob, dtype=np.float32).astype(np.float64)
 
 def assign(c, e):
@@ -85,10 +169,14 @@ def assign(c, e):
         best = c.execute("INSERT INTO people(name) VALUES(NULL)").lastrowid
     return best
 
-def store(photo_id, faces):
+def store(photo_id, faces, clip_vec=None, tags=None):
     with _lock, db() as c:
-        c.execute("INSERT OR REPLACE INTO photos VALUES(?,?)",
-                  (photo_id, time.time()))
+        c.execute("INSERT INTO photos(photo_id,created,clip,tags) VALUES(?,?,?,?) "
+                  "ON CONFLICT(photo_id) DO UPDATE SET created=excluded.created,"
+                  "clip=COALESCE(excluded.clip,photos.clip),tags=COALESCE(excluded.tags,photos.tags)",
+                  (photo_id, time.time(),
+                   clip_vec.astype(np.float32).tobytes() if clip_vec is not None else None,
+                   json.dumps(tags) if tags else None))
         c.execute("DELETE FROM faces WHERE photo_id=?", (photo_id,))
         for f in faces:
             e = np.array(f["embedding"], dtype=np.float64)
@@ -157,7 +245,7 @@ class H(BaseHTTPRequestHandler):
         return True
     def _body(self):
         n=int(self.headers.get("Content-Length",0))
-        if n>3_000_000: raise ValueError("image too large (3MB cap)")
+        if n>24_000_000: raise ValueError("body too large (24MB cap)")
         return self.rfile.read(n)
     def do_OPTIONS(self): self._send(204, {})
     def do_GET(self):
@@ -165,8 +253,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/health":
             with db() as c:
                 n = c.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
-            return self._send(200, {"ok": True, "model": "yunet+sface",
-                                    "dim": 128, "indexed_faces": n})
+            return self._send(200, {"ok": True, "model": "yunet+sface+tinyclip40m",
+                "dim": 128, "clip_dim": 512, "indexed_faces": n,
+                "semantic": os.path.exists(f"{HERE}/models/tinyclip-vision-int8.onnx")})
         if not self._auth(): return
         if path == "/people":
             with db() as c: return self._send(200, {"people": people_list(c)})
@@ -192,6 +281,13 @@ class H(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path == "/embed": return self._embed()
+            if path == "/text-embed":
+                t0=time.time(); v=text_vec(json.loads(self._body())["text"])
+                return self._send(200,{"embedding":[round(float(x),6) for x in v],
+                    "dim":512,"ms":round((time.time()-t0)*1000,1)})
+            if path == "/semantic-search":
+                return self._send(200,{"results":semantic_search(json.loads(self._body()))})
+            if path == "/embed/batch": return self._embed_batch()
             if path == "/search":
                 return self._send(200, {"results": search(json.loads(self._body()))})
             if path.startswith("/people/") and path.endswith("/name"):
@@ -222,9 +318,31 @@ class H(BaseHTTPRequestHandler):
             except Exception: return self._send(400, {"error": "bad base64 json"})
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
         if img is None: return self._send(400, {"error": "undecodable image"})
-        faces = embed(img)
-        if photo_id: faces = store(str(photo_id), faces)
-        self._send(200, {"photo_id": photo_id, "faces": faces})
+        t0=time.time(); faces = embed(img); face_ms=(time.time()-t0)*1000
+        t0=time.time(); vec=clip_images([img])[0]; clip_ms=(time.time()-t0)*1000
+        tags,subtitle=tags_for(vec)
+        if photo_id: faces = store(str(photo_id), faces, vec, tags)
+        self._send(200, {"photo_id": photo_id, "faces": faces,
+            "clip_embedding":[round(float(x),6) for x in vec],
+            "tags":tags,"subtitle":subtitle,
+            "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1)}})
+    def _embed_batch(self):
+        items=json.loads(self._body()).get("images",[])[:32]
+        imgs=[]
+        for it in items:
+            img=cv2.imdecode(np.frombuffer(base64.b64decode(it["image_base64"]),np.uint8),cv2.IMREAD_COLOR)
+            if img is None: return self._send(400,{"error":"undecodable image"})
+            imgs.append(img)
+        t0=time.time(); vecs=clip_images(imgs); clip_ms=(time.time()-t0)*1000
+        out=[]
+        for it,img,vec in zip(items,imgs,vecs):
+            faces=embed(img); tags,subtitle=tags_for(vec)
+            if it.get("photo_id"): faces=store(str(it["photo_id"]),faces,vec,tags)
+            out.append({"photo_id":it.get("photo_id"),"faces":faces,
+                "clip_embedding":[round(float(x),6) for x in vec],
+                "tags":tags,"subtitle":subtitle})
+        self._send(200,{"results":out,"ms":{"clip_batch":round(clip_ms,1),
+            "clip_per_photo":round(clip_ms/max(1,len(imgs)),1)}})
 
 if __name__ == "__main__":
     print(f"face api on 0.0.0.0:{PORT} auth={'on' if TOKEN else 'OFF'} db={DB}")

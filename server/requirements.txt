@@ -1,2 +1,5 @@
 opencv-python-headless>=4.10
 numpy
+onnxruntime>=1.17
+onnx>=1.16
+tokenizers>=0.15,<0.22

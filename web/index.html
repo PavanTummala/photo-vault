@@ -57,7 +57,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div id="home">
 <h2>what are you<br>looking for?</h2>
 <div class="searchbar"><button class="plus" title="Find by photo" onclick="findPhoto()">+</button>
-<input id="q" placeholder="show all images on my birthday" onkeydown="if(event.key==='Enter')search()">
+<input id="q" placeholder="me in black jacket" onkeydown="if(event.key==='Enter')search()">
 <button class="mic" title="Voice" onclick="voice()"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 <button class="pill" id="showall" onclick="showAll()">Show all</button>
 <p id="status"></p>
@@ -72,7 +72,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <p><small>Face API (free backend, wakes in ~30s)</small>
 <input id="api" placeholder="https://photo-vault-face.onrender.com">
 <button class="btn" onclick="saveApi()">Save</button></p>
-<p><small>Photos stay in this browser. A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Search by people, name and date.</small></p>
+<p><small>Photos stay in this browser. A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Search by people, meaning ("me in black jacket") and date. TinyCLIP semantic + SFace face, intersected.</small></p>
 <p><a href="https://github.com/PavanTummala/photo-vault/issues">Share your experience</a></p>
 <button class="ghost" onclick="clearVault()">Clear vault</button></div></section>
 </section></main>
@@ -116,8 +116,8 @@ for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}cat
 const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
-return (await r.json()).faces}
-async function indexPending(){for(const p of photos.filter(p=>!p.faces)){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;p.faces=await embed(fc.toDataURL('image/jpeg',.88));await put('photos',p);cluster();render()}
+return await r.json()}
+async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip)){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.tags=r.tags;p.subtitle=r.subtitle;await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
@@ -132,14 +132,21 @@ people=people.filter(c=>c.photos.length);people.forEach(c=>put('people',c))}
 async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value.trim();
 if(!f||!name)throw new Error('Photo and name required');
 const c=await imgOf(f,1024),faces=await embed(c.toDataURL('image/jpeg',.85));
-if(!faces.length)throw new Error('No face found — try a clearer photo');
-const e=faces[0].embedding;let best=null,bs=.40;
+if(!faces.faces.length)throw new Error('No face found — try a clearer photo');
+const e=faces.faces[0].embedding;let best=null,bs=.40;
 for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(e,m)));if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
 await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
-async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=await embed(c.toDataURL('image/jpeg',.85));if(!fs.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
+async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=await embed(c.toDataURL('image/jpeg',.85));if(!fs.faces.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs.faces[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
 function showAll(){sel.clear();$('q').value='';view='results';render()}
-function search(){view='results';render()}
+let semScores=null;
+async function search(){view='results';semScores=null;render();
+const q=$('q').value.trim();if(!q||['all photos','everything'].includes(q.toLowerCase()))return;
+try{status('searching meaning…');
+const r=await fetch(api()+'/text-embed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})});
+if(!r.ok)throw new Error('semantic '+r.status);const e=(await r.json()).embedding;
+semScores=new Map(photos.filter(p=>p.clip).map(p=>[p.id,sim(e,p.clip)]));status('');render()}
+catch(err){status('semantic offline — name/date search only')}}
 function goHome(){view='home';sel.clear();$('q').value='';render()}
 function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!R){$('q').focus();return}const r=new R();r.onresult=e=>{$('q').value=e.results[0][0].transcript;search()};r.start()}
@@ -158,7 +165,14 @@ el.style.backgroundPosition=`${Math.min(100,Math.max(0,(fx+fw/2)*100))}% ${Math.
 full.src=p.full};im.src=p.thumb;break}})}
 function results(){let r=photos;const q=$('q').value.toLowerCase().trim();
 if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
-if(q&&!['all photos','everything'].includes(q))r=r.filter(p=>(p.name+' '+new Date(p.date).toDateString()).toLowerCase().includes(q));
+if(q&&!['all photos','everything'].includes(q)){
+ // 'me in black jacket': largest/named-me cluster intersect, ranked by CLIP
+ if(/\b(me|my|myself)\b/.test(q)&&!sel.size){const me=people.find(c=>/^(me|myself)$/i.test(c.name||''))||[...people].sort((a,b)=>b.photos.length-a.photos.length)[0];
+  if(me)r=r.filter(p=>(p.faces||[]).some(f=>f.cluster===me.id))}
+ const named=people.filter(c=>c.name&&q.includes(c.name.toLowerCase()));
+ named.forEach(c=>r=r.filter(p=>(p.faces||[]).some(f=>f.cluster===c.id)));
+ if(semScores)r=r.filter(p=>semScores.has(p.id)).sort((a,b)=>semScores.get(b.id)-semScores.get(a.id)).slice(0,60);
+ else r=r.filter(p=>(p.name+' '+(p.subtitle||'')+' '+new Date(p.date).toDateString()).toLowerCase().includes(q))}
 return r}
 function render(){$('api').value=api();
 $('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
