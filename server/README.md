@@ -90,3 +90,8 @@ at the lower threshold, or named/merged later.
 ```
 
 Semantic: `POST /text-embed {text}`, `POST /semantic-search {text, person_id|face_embedding}` (face intersect ≥0.42, rank 0.8·CLIP+0.2·face), `POST /embed/batch`. `/embed` also returns `clip_embedding`, zero-shot `tags`/`subtitle`, timings.
+
+Few-shot: `/semantic-search` returns `prompts[]` when clip score <0.24 or
+face score <0.52 (ambiguous band); `POST /feedback` yes/no updates the
+query prototype (semantic) or enrolls the face into the person (face).
+Web client stores its own prototype locally and teaches from Yes/No cards.

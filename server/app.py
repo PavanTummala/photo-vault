@@ -17,6 +17,10 @@ POST /text-embed {"text":"black jacket"} -> {"embedding":[512],"ms":n} (LRU cach
 POST /semantic-search {"text":"black jacket","person_id":3?,"face_embedding":[128]?}
   -> face intersect (sim>=0.42) ranked 0.8*clip+0.2*face; vectors never added
 POST /embed/batch {"images":[{"photo_id":X,"image_base64":...}]} batched CLIP
+Zero-shot first; ambiguous band -> prompts[] few-shot questions in results.
+POST /feedback {"kind":"face|semantic","photo_id":X,"person_id":3?,
+  "query":"black jacket"?,"label":"yes|no"} -> updates prototype/threshold;
+  face yes reassigns that photo's nearest face to the person.
 /embed also returns clip_embedding[512], tags, subtitle (zero-shot, not generative)
 GET  /health -> {"ok":true,"model":"yunet+sface+tinyclip40m",...}
 Auth: Authorization: Bearer $FACE_API_TOKEN (required if env set, except /health).
@@ -26,7 +30,6 @@ import base64, functools, hmac, json, os, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 import cv2, numpy as np
-import semantic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = os.environ.get("FACE_API_TOKEN", "")
@@ -60,9 +63,6 @@ with db() as c:
       photo_id TEXT, person_id INTEGER, query TEXT, label TEXT, created REAL);
     CREATE TABLE IF NOT EXISTS prototypes(key TEXT PRIMARY KEY, vec BLOB,
       yes INTEGER DEFAULT 0, no INTEGER DEFAULT 0);""")
-    cols={r[1] for r in c.execute("PRAGMA table_info(photos)")}
-    for col,typ in [("semantic","BLOB"),("caption","TEXT"),("labels","TEXT")]:
-        if col not in cols: c.execute(f"ALTER TABLE photos ADD COLUMN {col} {typ}")
     cols={r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "clip" not in cols: c.execute("ALTER TABLE photos ADD COLUMN clip BLOB")
     if "tags" not in cols: c.execute("ALTER TABLE photos ADD COLUMN tags TEXT")
@@ -133,6 +133,10 @@ def semantic_search(body):
     text=(body.get("text") or "").strip()
     if not text: raise ValueError("text required")
     q=text_vec(text); limit=int(body.get("limit",100))
+    with db() as c:  # few-shot: blend learned prototype for this query
+        r=c.execute("SELECT vec FROM prototypes WHERE key=?",
+                    ("sem:"+text.lower(),)).fetchone()
+        if r: q=q+0.3*_vec(r["vec"]); q/=np.linalg.norm(q) or 1
     face_q=None
     with db() as c:
         if body.get("face_embedding"):
@@ -154,7 +158,59 @@ def semantic_search(body):
                 "face_score":round(fs,4) if fs is not None else None,
                 "score":round(0.8*cs+0.2*fs,4) if fs is not None else round(cs,4),
                 "tags":json.loads(r["tags"] or "[]")})
-    return sorted(out,key=lambda x:-x["score"])[:limit]
+    out=sorted(out,key=lambda x:-x["score"])[:limit]
+    prompts=[]
+    for r in out[:5]:  # ambiguous: weak clip, or face near assign threshold
+        if r["clip_score"]<0.24:
+            prompts.append({"kind":"semantic","photo_id":r["photo_id"],
+                "query":text,"score":r["clip_score"],
+                "question":f"Is this '{text}'?"})
+        if r["face_score"] is not None and r["face_score"]<0.52:
+            prompts.append({"kind":"face","photo_id":r["photo_id"],
+                "person_id":body.get("person_id"),"score":r["face_score"],
+                "question":"Is this the same person?"})
+    return {"results":out,"prompts":prompts[:3],
+            "confident":bool(out and out[0]["clip_score"]>=0.24)}
+
+def feedback(body):
+    kind,label=body.get("kind"),body.get("label")
+    if kind not in ("face","semantic") or label not in ("yes","no"):
+        raise ValueError("kind face|semantic and label yes|no required")
+    pid=str(body.get("photo_id") or "")
+    with _lock, db() as c:
+        c.execute("INSERT INTO feedback(kind,photo_id,person_id,query,label,created)"
+                  " VALUES(?,?,?,?,?,?)",(kind,pid,body.get("person_id"),
+                  body.get("query"),label,time.time()))
+        if kind=="semantic":
+            q=(body.get("query") or "").strip().lower()
+            row=c.execute("SELECT clip FROM photos WHERE photo_id=?",(pid,)).fetchone()
+            if not q or not row or not row["clip"]:
+                raise LookupError("query and indexed photo required")
+            delta=_vec(row["clip"])*(0.25 if label=="yes" else -0.25)
+            key="sem:"+q
+            old=c.execute("SELECT vec FROM prototypes WHERE key=?",(key,)).fetchone()
+            vec=(_vec(old["vec"])+delta) if old else delta
+            vec/=np.linalg.norm(vec) or 1
+            c.execute("INSERT INTO prototypes(key,vec,yes,no) VALUES(?,?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET vec=excluded.vec,"
+                "yes=yes+excluded.yes,no=no+excluded.no",
+                (key,vec.astype(np.float32).tobytes(),
+                 1 if label=="yes" else 0,1 if label=="no" else 0))
+            return {"ok":True,"kind":kind,"prototype":key}
+        person=body.get("person_id")
+        faces=c.execute("SELECT id,person_id,embedding FROM faces WHERE photo_id=?",
+                        (pid,)).fetchall()
+        if person is None or not faces:
+            raise LookupError("person_id and indexed face required")
+        members=[_vec(r["embedding"]) for r in c.execute(
+            "SELECT embedding FROM faces WHERE person_id=?",(person,))]
+        if not members: raise LookupError("person has no faces")
+        best=max(faces,key=lambda r:max(float(_vec(r["embedding"])@m) for m in members))
+        sim=max(float(_vec(best["embedding"])@m) for m in members)
+        if label=="yes":  # few-shot enroll: face joins person prototype set
+            c.execute("UPDATE faces SET person_id=? WHERE id=?",(person,best["id"]))
+        return {"ok":True,"kind":kind,"face_id":best["id"],
+                "similarity":round(sim,4),"assigned":label=="yes"}
 
 def _vec(blob): return np.frombuffer(blob, dtype=np.float32).astype(np.float64)
 
@@ -286,7 +342,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200,{"embedding":[round(float(x),6) for x in v],
                     "dim":512,"ms":round((time.time()-t0)*1000,1)})
             if path == "/semantic-search":
-                return self._send(200,{"results":semantic_search(json.loads(self._body()))})
+                return self._send(200,semantic_search(json.loads(self._body())))
+            if path == "/feedback":
+                return self._send(200,feedback(json.loads(self._body())))
             if path == "/embed/batch": return self._embed_batch()
             if path == "/search":
                 return self._send(200, {"results": search(json.loads(self._body()))})

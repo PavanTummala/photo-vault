@@ -29,8 +29,8 @@ import onnx
 onnx.utils.extract_model('models/tinyclip-model-int8.onnx','models/tinyclip-vision-int8.onnx',['pixel_values'],['image_embeds'])
 onnx.utils.extract_model('models/tinyclip-model-fp32.onnx','models/tinyclip-text-fp32.onnx',['input_ids','attention_mask'],['text_embeds'])
 PY
-  rm -f models/tinyclip-model-int8.onnx models/tinyclip-model-fp32.onnx
 fi
+rm -f models/tinyclip-model-int8.onnx models/tinyclip-model-fp32.onnx
 get tinyclip-tokenizer.json "https://huggingface.co/onnx-community/TinyCLIP-ViT-40M-32-Text-19M-LAION400M-ONNX/resolve/737108a175dc6c043d9e64cf738baa91a272f7cb/tokenizer.json" 6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35
 verify 4752caf381efec6cf53d42f4191637ff1b48a06e4bdd4d277328e3e7dd4add9d models/tinyclip-vision-int8.onnx
 verify fff7dd47ff2ae0fadccc7bb662e51e476993a23b74db3bf70e9ed0075f372711 models/tinyclip-text-fp32.onnx

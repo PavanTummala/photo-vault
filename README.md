@@ -377,7 +377,11 @@ flowchart LR
 
 Endpoints: `POST /embed` (faces + clip_embedding + tags/subtitle, backward
 compatible), `/embed/batch`, `/text-embed`, `/semantic-search`
-(`{text, person_id|face_embedding}`), existing `/people`, `/search`, `/health`.
+(`{text, person_id|face_embedding}`, returns `prompts[]` few-shot questions
+in the ambiguous band), `/feedback` (yes/no updates prototype / enrolls
+face), existing `/people`, `/search`, `/health`. Web search parses person
+name + meaning ("me in black jacket"), ranks locally by CLIP cosine inside
+the face cluster, shows subtitle under each photo, and teaches from Yes/No.
 Measured locally (shared 1.5 CPU): CLIP vision ~103 ms/photo single,
 text ~11 ms warm / ~3 ms cached, semantic search ~3-107 ms, black-jacket
 photo ranked #1 for "a man in a black jacket" and for face-intersected query.

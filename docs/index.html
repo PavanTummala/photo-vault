@@ -66,13 +66,13 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="try"><p class="cap" style="margin-top:0">Try</p><div id="try" class="row"></div></div>
 </div>
 <div id="results" class="hidden"><button class="back" onclick="goHome()">← back</button>
-<h2 id="rhead" style="margin:2vh 0 8px;font-size:40px"></h2><div id="grid" class="grid"></div></div>
+<h2 id="rhead" style="margin:2vh 0 8px;font-size:40px"></h2><div id="prompt"></div><div id="grid" class="grid"></div></div>
 <section id="storage" class="hidden"><h2 style="margin-top:4vh">storage</h2>
 <div class="card"><div id="diag"></div>
 <p><small>Face API (free backend, wakes in ~30s)</small>
 <input id="api" placeholder="https://photo-vault-face.onrender.com">
 <button class="btn" onclick="saveApi()">Save</button></p>
-<p><small>Photos stay in this browser. A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Search by people, name and date.</small></p>
+<p><small>Photos stay in this browser. A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Search by people and meaning — try “me in black jacket”.</small></p>
 <p><a href="https://github.com/PavanTummala/photo-vault/issues">Share your experience</a></p>
 <button class="ghost" onclick="clearVault()">Clear vault</button></div></section>
 </section></main>
@@ -116,8 +116,8 @@ for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}cat
 const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
-return (await r.json()).faces}
-async function indexPending(){for(const p of photos.filter(p=>!p.faces)){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;p.faces=await embed(fc.toDataURL('image/jpeg',.88));await put('photos',p);cluster();render()}
+return await r.json()}
+async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip)){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
@@ -131,16 +131,41 @@ best.members.push(f.embedding);if(!best.photos.includes(p.id))best.photos.push(p
 people=people.filter(c=>c.photos.length);people.forEach(c=>put('people',c))}
 async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value.trim();
 if(!f||!name)throw new Error('Photo and name required');
-const c=await imgOf(f,1024),faces=await embed(c.toDataURL('image/jpeg',.85));
+const c=await imgOf(f,1024),faces=(await embed(c.toDataURL('image/jpeg',.85))).faces;
 if(!faces.length)throw new Error('No face found — try a clearer photo');
 const e=faces[0].embedding;let best=null,bs=.40;
 for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(e,m)));if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
 await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
-async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=await embed(c.toDataURL('image/jpeg',.85));if(!fs.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
-function showAll(){sel.clear();$('q').value='';view='results';render()}
-function search(){view='results';render()}
-function goHome(){view='home';sel.clear();$('q').value='';render()}
+async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
+function showAll(){sel.clear();$('q').value='';ranked=null;prompts=[];view='results';render()}
+let ranked=null,prompts=[];
+async function search(){view='results';ranked=null;prompts=[];render();
+let q=$('q').value.trim();const low=q.toLowerCase();
+if(!q||['all photos','everything'].includes(low))return;
+// person names / 'me' in query select that cluster, rest is semantic text
+for(const c of people){if(c.name&&low.includes(c.name.toLowerCase())){sel.add(c.id);q=q.replace(new RegExp(c.name,'i'),' ')}}
+q=q.replace(/\b(me|photos?|images?|show|all|of|in|the|with)\b/gi,' ').replace(/\s+/g,' ').trim();
+if(!q){render();return}
+try{status('searching meaning…');
+const r=await fetch(api()+'/text-embed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})});
+if(!r.ok)throw new Error('semantic API '+r.status);
+let v=(await r.json()).embedding;
+const proto=JSON.parse(localStorage.getItem('pv-proto-'+q.toLowerCase())||'null');
+if(proto){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)}
+let pool=photos.filter(p=>p.clip);
+if(sel.size)pool=pool.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
+ranked=pool.map(p=>({p,s:sim(v,p.clip)})).sort((a,b)=>b.s-a.s);
+prompts=ranked.filter(x=>x.s<.24).slice(0,3).map(x=>({photo_id:x.p.id,query:q,score:x.s,question:`Is this “${q}”?`}));
+status(ranked.length&&ranked[0].s>=.24?'':'not sure — teach me below');render()}
+catch(e){status(e.message)}}
+async function teach(pid,query,yes){const p=photos.find(x=>x.id===pid);if(!p||!p.clip)return;
+const key='pv-proto-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
+proto=proto.map((x,i)=>x+(yes?.25:-.25)*p.clip[i]);const n=Math.hypot(...proto)||1;
+localStorage.setItem(key,JSON.stringify(proto.map(x=>x/n)));
+prompts=prompts.filter(x=>x.photo_id!==pid);status(yes?'learned ✓':'noted ✓');render();
+fetch(api()+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'semantic',photo_id:pid,query,label:yes?'yes':'no'})}).catch(()=>{})}
+function goHome(){view='home';sel.clear();$('q').value='';ranked=null;prompts=[];render()}
 function voice(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(!R){$('q').focus();return}const r=new R();r.onresult=e=>{$('q').value=e.results[0][0].transcript;search()};r.start()}
 function isTiny(p,f){if(!f.bbox)return false;const W=p.faceW||p.w||1280;return f.bbox[2]/W<.07||(f.quality!=null&&f.quality<.25)}
@@ -156,9 +181,9 @@ const zoom=Math.max(1.6,1/Math.max(fw,fh)*.55);
 el.style.backgroundImage=`url(${p.thumb})`;el.style.backgroundSize=(zoom*100)+'% auto';
 el.style.backgroundPosition=`${Math.min(100,Math.max(0,(fx+fw/2)*100))}% ${Math.min(100,Math.max(0,(fy+fh/2)*100))}%`;el.textContent=''};
 full.src=p.full};im.src=p.thumb;break}})}
-function results(){let r=photos;const q=$('q').value.toLowerCase().trim();
+function results(){if(ranked)return ranked.map(x=>x.p);
+let r=photos;const q=$('q').value.toLowerCase().trim();
 if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
-if(q&&!['all photos','everything'].includes(q))r=r.filter(p=>(p.name+' '+new Date(p.date).toDateString()).toLowerCase().includes(q));
 return r}
 function render(){$('api').value=api();
 $('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
@@ -180,6 +205,7 @@ if(view==='results'){const r=results();
 const names=[...sel].map(id=>{const c=people.find(c=>c.id===id);return c?(c.name||'Person '+(mp.indexOf(c)+1)):''}).filter(Boolean);
 $('rhead').textContent=(names.length?names.join(' and '):($('q').value.trim()||'all'))+' · '+r.length+' photo'+(r.length==1?'':'s');
 $('grid').innerHTML=r.length?'':'<p class=empty>Nothing here yet.</p>';
+$('prompt').innerHTML=prompts.map(x=>`<div class="card" style="margin:10px 0;padding:14px 18px">${x.question} <button class="btn" onclick="teach('${x.photo_id}','${x.query.replace(/'/g,'')}',true)">Yes</button> <button class="ghost" onclick="teach('${x.photo_id}','${x.query.replace(/'/g,'')}',false)">No</button></div>`).join('');
 r.forEach(p=>$('grid').append(tile(p)))}}
 function toggle(id){sel.has(id)?sel.delete(id):sel.add(id);view=sel.size?'results':'home';render()}
 const SHARE='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8.5 6.5M12 3l3.5 3.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
@@ -196,7 +222,7 @@ drawScratch(c,p,b,full);
 let moved=false;c.onpointerdown=e=>{moved=false;try{c.setPointerCapture(e.pointerId)}catch(_){}stroke(e,c,p,b,full)};
 c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b,full)}};
 if(!full)c.onclick=()=>{if(!moved)openViewer(p)};
-wrap.append(d,acts(p));return wrap}
+wrap.append(d,acts(p));if(p.subtitle){const st=document.createElement('div');st.style.cssText='color:var(--mut);font-size:15px;padding:0 6px';st.textContent=p.subtitle;wrap.append(st)}return wrap}
 function stroke(e,c,p,b,full){const r=c.getBoundingClientRect();
 (strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b,full)}
 function drawScratch(c,p,b,full){const x=c.getContext('2d'),im=new Image();im.onload=()=>{
