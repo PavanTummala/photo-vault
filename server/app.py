@@ -98,10 +98,10 @@ def clip():
             if _clip is None:
                 import onnxruntime as ort
                 from tokenizers import Tokenizer
-                so=ort.SessionOptions(); so.intra_op_num_threads=max(1,os.cpu_count() or 1)
+                so=ort.SessionOptions(); so.intra_op_num_threads=2; so.enable_mem_pattern=False  # Render 512MB
                 m=f"{HERE}/models"
                 _clip=(ort.InferenceSession(f"{m}/tinyclip-vision-int8.onnx",so,providers=["CPUExecutionProvider"]),
-                       ort.InferenceSession(f"{m}/tinyclip-text-fp32.onnx",so,providers=["CPUExecutionProvider"]),
+                       ort.InferenceSession(f"{m}/tinyclip-text-int8.onnx",so,providers=["CPUExecutionProvider"]),
                        Tokenizer.from_file(f"{m}/tinyclip-tokenizer.json"))
     return _clip
 _MEAN=np.array([.48145466,.4578275,.40821073],np.float32); _STD=np.array([.26862954,.26130258,.27577711],np.float32)

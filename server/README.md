@@ -1,6 +1,6 @@
 # Photo Vault — Face API (MacBook server)
 
-YuNet + SFace face (Apache-2.0) + TinyCLIP-40M semantic (MIT, int8 vision/fp32 text),
+YuNet + SFace face (Apache-2.0) + TinyCLIP-40M semantic (MIT, int8 vision+text),
 indexed in SQLite on the Mac. **Photos are never stored** — only face
 embeddings + bounding boxes, keyed by the app's `photo_id`.
 

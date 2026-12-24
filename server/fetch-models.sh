@@ -18,20 +18,21 @@ get sface.onnx "$B/face_recognition_sface/face_recognition_sface_2021dec.onnx" \
 echo "models ok"
 
 # TinyCLIP-ViT-40M-32-Text-19M-LAION400M (Microsoft, MIT weights) ONNX export
-# onnx-community @737108a. Int8 vision + fp32 text: int8 text loses ~15pt R@1.
+# onnx-community @737108a. Int8 vision+text (82MB total): fp32 text (170MB)
+# OOM-killed Render free 512MB on first /embed (502, 2026-12-24); int8 text
+# measured same 6/6 top-1 on labeled set, faster. MobileCLIP2 AMLR rejected.
 # MobileCLIP2 rejected: Apple AMLR research-only. SigLIP2 Apache but ~354MB quant.
-if [ ! -f models/tinyclip-vision-int8.onnx ] || [ ! -f models/tinyclip-text-fp32.onnx ]; then
+if [ ! -f models/tinyclip-vision-int8.onnx ] || [ ! -f models/tinyclip-text-int8.onnx ]; then
   T=https://huggingface.co/onnx-community/TinyCLIP-ViT-40M-32-Text-19M-LAION400M-ONNX/resolve/737108a175dc6c043d9e64cf738baa91a272f7cb
   get tinyclip-model-int8.onnx "$T/onnx/model_int8.onnx" 0843578fa3e1c386a3be5250ccb13cc8836d062876a34756f380a2e371e86a75
-  get tinyclip-model-fp32.onnx "$T/onnx/model.onnx" 893cc6ae59654fb23d22747d3af35442bab5ed995a493834f65a58fc4af4cf84
   python3 - << 'PY'
 import onnx
 onnx.utils.extract_model('models/tinyclip-model-int8.onnx','models/tinyclip-vision-int8.onnx',['pixel_values'],['image_embeds'])
-onnx.utils.extract_model('models/tinyclip-model-fp32.onnx','models/tinyclip-text-fp32.onnx',['input_ids','attention_mask'],['text_embeds'])
+onnx.utils.extract_model('models/tinyclip-model-int8.onnx','models/tinyclip-text-int8.onnx',['input_ids','attention_mask'],['text_embeds'])
 PY
 fi
-rm -f models/tinyclip-model-int8.onnx models/tinyclip-model-fp32.onnx
+rm -f models/tinyclip-model-int8.onnx
 get tinyclip-tokenizer.json "https://huggingface.co/onnx-community/TinyCLIP-ViT-40M-32-Text-19M-LAION400M-ONNX/resolve/737108a175dc6c043d9e64cf738baa91a272f7cb/tokenizer.json" 6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35
 verify 4752caf381efec6cf53d42f4191637ff1b48a06e4bdd4d277328e3e7dd4add9d models/tinyclip-vision-int8.onnx
-verify fff7dd47ff2ae0fadccc7bb662e51e476993a23b74db3bf70e9ed0075f372711 models/tinyclip-text-fp32.onnx
+verify 1c31abf258a48c78236c487c46a478f298d43b4881719f582a72f33a4a7b6208 models/tinyclip-text-int8.onnx
 echo "semantic models ok"

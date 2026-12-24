@@ -23,7 +23,7 @@ faithful to its surreal minimalism — Italiana/Cormorant Garamond.
 | Face search inside the blob | SFace 128-d embeddings (flip-augmented) in the index; query matches the index only; multiple enrollments per person, closest wins, cosine ≥ 0.32 | Find every photo of a person without decoding anything |
 | Clustering-first people | All faces cluster into unknown Person groups; naming a cluster — or uploading a named photo that falls into it — names the whole cluster; multi-face photos join several clusters, selecting two people intersects | People appear before you name them; "is this you?" confirms a cluster as Me |
 | Invisible indexing | Background at import + resume on unlock, faces first, parallel on Neural Engine, recent first, progressive counts, hash-dedupe copies indexes, failures retry (never silently "checked"); diagnostics only in Storage | Search is index-only milliseconds; indexing never blocks or nags |
-| Semantic search | Web/API: TinyCLIP-40M (MIT) 512-d image+text embeddings, int8 vision + fp32 text; native: Vision labels + OCR | Ask "me in black jacket": face cluster intersected with CLIP ranking — vectors never added |
+| Semantic search | Web/API: TinyCLIP-40M (MIT) 512-d image+text embeddings, int8 vision+text; native: Vision labels + OCR | Ask "me in black jacket": face cluster intersected with CLIP ranking — vectors never added |
 | Draw-to-reveal region | Gallery + photo open blurred; scratch directly on a filtered tile or in the full viewer (same strokes both ways), only tiles under the stroke decode, exact % badge live; tap opens full, vertical drag scrolls | Decoding is your decision: peek at detail reading kilobytes, then share the region, decode fully, or reset the blur |
 | Video preview | 360p proxy + storyboard strip alongside the 1080p HEVC chunk | Scrub and watch before deciding to decode/send |
 | Decode-on-share | Selected item decoded to a protected temp file, deleted after | Originals stay compressed; storage stays saved |
@@ -357,7 +357,7 @@ the service URL is baked into the web app (override in Storage if self-hosting).
 
 Best truly-open tradeoff, benchmarked: **YuNet + SFace** face (Apache-2.0,
 128-d, LFW 99.6) + **TinyCLIP-ViT-40M-32-Text-19M** semantic (Microsoft, MIT,
-512-d, ImageNet zero-shot 59.8, Flickr8k R@1 54.3 int8-vision/fp32-text).
+512-d, ImageNet zero-shot 59.8, int8 vision+text fits Render 512MB).
 Rejected with evidence: MobileCLIP2 (best tiny accuracy, Apple AMLR
 research-only weights), SigLIP2-base (Apache-2.0, stronger, ~354 MB quantized
 — too heavy for free tier), AuraFace (Apache-2.0, LFW 99.65, 105 MB int8
@@ -368,7 +368,7 @@ BLIP/Moondream captions (≥990 MB / ~2B — subtitles are zero-shot TinyCLIP ta
 flowchart LR
     P[photo] --> F[YuNet+SFace<br/>face 128-d]
     P --> C[TinyCLIP vision int8<br/>image 512-d + tags]
-    Q["me in black jacket"] --> T[TinyCLIP text fp32<br/>query 512-d, LRU cached]
+    Q["me in black jacket"] --> T[TinyCLIP text int8<br/>query 512-d, LRU cached]
     F --> I{intersect<br/>face sim ≥ 0.42}
     C --> R[rank 0.8·CLIP + 0.2·face]
     T --> R
