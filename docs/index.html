@@ -115,7 +115,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v22-dedupe · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v23-noother · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -123,7 +123,7 @@ Object.keys(localStorage).filter(k=>k.startsWith('pv-')||k.startsWith('pv_')).fo
 try{sessionStorage.clear()}catch(e){}
 try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(e){}}
 if(new URLSearchParams(location.search).get('fresh')==='1'){wipeAll().then(()=>{history.replaceState(null,'',location.pathname+'?v=final');document.querySelector('.one').textContent='Fresh start — vault cleared. Add photos to begin.'})}
-addEventListener('DOMContentLoaded',()=>{const b=$('buildver');if(b)b.textContent='build '+BUILD;const b2=$('buildver2');if(b2)b2.textContent='build '+BUILD});let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false,showHidden=false;
+addEventListener('DOMContentLoaded',()=>{const b=$('buildver');if(b)b.textContent='build '+BUILD;const b2=$('buildver2');if(b2)b2.textContent='build '+BUILD});let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showHidden=false;
 let db;const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('pv',1);
 r.onupgradeneeded=()=>{r.result.createObjectStore('photos',{keyPath:'id'});r.result.createObjectStore('people',{keyPath:'id'})};
 r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
@@ -542,18 +542,16 @@ function isClear(p,f){if(f.clear!=null)return !!f.clear; // server prominence ga
 const rel=f.rel_w||(f.bbox?f.bbox[2]/(p.faceW||p.w||1280):0);
 return rel>=.055&&(f.score==null||f.score>=.75)}
 function isTiny(p,f){return !isClear(p,f)}
-function clusterHasReal(c){return photos.some(p=>(p.faces||[]).some(f=>f.cluster===c.id&&!isTiny(p,f)))}
 function clusterSig(c){return c.name?'name:'+c.name.toLowerCase():'photos:'+[...c.photos].sort().join(',')}
 function hiddenSigs(){try{return new Set(JSON.parse(localStorage.getItem('pv-hidden-clusters')||'[]'))}catch(e){return new Set()}}
 function isHidden(c){return hiddenSigs().has(clusterSig(c))}
 function toggleHide(id){const c=people.find(x=>x.id===id);if(!c)return;const h=hiddenSigs(),sig=clusterSig(c);
 h.has(sig)?h.delete(sig):h.add(sig);localStorage.setItem('pv-hidden-clusters',JSON.stringify([...h]));
 if(h.has(sig))sel.delete(id);render();status(h.has(sig)?personLabel(c)+' hidden':'shown again ✓')}
-function mainPeople(){return people.filter(c=>clusterHasReal(c)&&!isHidden(c))} // default: show ALL clusters
-function hiddenPeople(){return people.filter(c=>clusterHasReal(c)&&isHidden(c))}
-function otherPeople(){const seen=new Set([...mainPeople(),...hiddenPeople()].map(c=>c.id));return people.filter(c=>!seen.has(c.id))} // each cluster once: main, hidden, or other — never two sections
+function mainPeople(){return people.filter(c=>!isHidden(c))} // every cluster once: main unless hidden (singletons included)
+function hiddenPeople(){return people.filter(c=>isHidden(c))}
 function strictPhotos(id){return photos.filter(p=>(p.faces||[]).some(f=>f.cluster===id))} // only indexed face in cluster counts
-function personLabel(c){return c.name||'Person '+(people.filter(x=>clusterHasReal(x)).indexOf(c)+1)}
+function personLabel(c){return c.name||'Person '+(people.indexOf(c)+1)}
 function overlapNote(c){const mine=new Set(strictPhotos(c.id).map(p=>p.id));let best=null;
 for(const o of mainPeople()){if(o.id===c.id)continue;const n=strictPhotos(o.id).filter(p=>mine.has(p.id)).length;
 if(n&&(!best||n>best.n||(n===best.n&&n===mine.size&&strictPhotos(o.id).length>strictPhotos(best.o.id).length)))best={o,n}}return best?` · with ${personLabel(best.o)} in ${best.n}`:''}
@@ -587,13 +585,12 @@ c.getContext('2d').drawImage(im,cx-side/2,cy-side/2,side,side,0,0,144,144);el.sr
 function render(){$('api').value=api();
 $('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
 $('results').classList.toggle('hidden',view!=='results'||!$('storage').classList.contains('hidden'));
-const mp=mainPeople(),op=otherPeople();
+const mp=mainPeople();
 $('people').innerHTML=mp.map(chipHtml).join('')+
 `<button class="chip add" onclick="addPersonDlg.showModal()">+ Add person</button>`+
 (mp.length?'':'<small style="width:100%">No people yet — add photos, faces cluster automatically.</small>');
 const hp=hiddenPeople();
-$('otherwrap').innerHTML=(hp.length?`<button class="other" onclick="showHidden=!showHidden;render()">Hidden · ${hp.length} · ${showHidden?'hide':'show'}</button>`+(showHidden?`<div class="people-rows" style="opacity:.55">${hp.map(chipHtml).join('')}</div>`:''):'')+(op.length?`<button class="other" onclick="showOther=!showOther;render()">Other faces · ${op.length} single-photo face${op.length==1?'':'s'} · ${showOther?'hide':'show'}</button>`+
-(showOther?`<div class="people-rows">${op.map((c,i)=>chipHtml(c,mp.length+i)).join('')}</div>`:''):'');
+$('otherwrap').innerHTML=hp.length?`<button class="other" onclick="showHidden=!showHidden;render()">Hidden · ${hp.length} · ${showHidden?'hide':'show'}</button>`+(showHidden?`<div class="people-rows" style="opacity:.55">${hp.map(chipHtml).join('')}</div>`:''):'';
 $('teachwrap').innerHTML=teachPrompts.map((t,ti)=>{const p=photos.find(x=>x.id===t.photoId);if(!p)return'';
 const opts=t.candidates.map(c=>{const cl=people.find(x=>c.clusterPhotos.some(id=>x.photos.includes(id)));if(!cl)return'';
 return `<button class="opt" onclick="teachWho('${t.key}','${c.sig}',${c.sim},'${t.photoId}')"><span class="ava" data-ava="${cl.id}">${(cl.name||'P')[0]}</span>${personLabel(cl)} <small>${c.sim}</small></button>`}).join('');
