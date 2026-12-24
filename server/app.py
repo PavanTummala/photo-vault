@@ -351,16 +351,16 @@ def search(body):
     return sorted(best.values(), key=lambda x: -x["score"])[:limit]
 
 _avif_cache=collections.OrderedDict(); _avif_lock=threading.Lock()
-def avif_tiles(body,quality=60,tile=640,speed=6):
-    key=hashlib.sha256(body).hexdigest()+f":{quality}:{tile}:{speed}"
+def avif_tiles(body,quality=60,tile=640,speed=10,max_px=1920):
+    key=hashlib.sha256(body).hexdigest()+f":{quality}:{tile}:{speed}:{max_px}"
     with _avif_lock:
         v=_avif_cache.get(key)
         if v is not None: _avif_cache.move_to_end(key); return v,True
     from PIL import Image, ImageOps
     import pillow_avif  # noqa: registers AVIF encoder (libavif)
     im=ImageOps.exif_transpose(Image.open(io.BytesIO(body))).convert("RGB")
-    im.thumbnail((2560,2560),Image.LANCZOS)
-    jb=io.BytesIO(); im.save(jb,"JPEG",quality=92)
+    im.thumbnail((max_px,max_px),Image.LANCZOS)
+    jb=io.BytesIO(); im.save(jb,"JPEG",quality=92)  # compare baseline
     from concurrent.futures import ThreadPoolExecutor
     t0=time.time()
     def enc(xy):
@@ -382,9 +382,13 @@ def avif_tiles(body,quality=60,tile=640,speed=6):
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, obj, cache=None, ms=None):
-        b = json.dumps(obj).encode()
+        b = json.dumps(obj,separators=(",",":")).encode()
+        gz="gzip" in self.headers.get("Accept-Encoding","") and len(b)>4096
+        if gz:
+            import gzip as _gz; b=_gz.compress(b,6)
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        if gz: self.send_header("Content-Encoding","gzip")
         self.send_header("Cache-Control","no-store")
         if cache: self.send_header("X-Cache",cache)
         if ms is not None: self.send_header("Server-Timing",f"app;dur={ms:.1f}")
@@ -440,6 +444,7 @@ class H(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         try:
             if path == "/avif": return self._avif()
+            if path == "/avif/batch": return self._avif_batch()
             if path == "/embed": return self._embed()
             if path == "/text-embed":
                 t0=time.time(); txt=json.loads(self._body())["text"]
@@ -489,6 +494,21 @@ class H(BaseHTTPRequestHandler):
         out=dict(out); out["cache"]="hit" if hit else "miss"
         if hit: out["ms"]=round((time.time()-t0)*1000,1)
         return self._send(200,out,cache="HIT" if hit else "MISS",ms=out["ms"])
+    def _avif_batch(self):
+        j=json.loads(self._body()); items=j.get("images",[])[:8]
+        quality=max(1,min(100,int(j.get("quality",60)))); tile=max(128,min(1024,int(j.get("tile",640))))
+        speed=max(0,min(10,int(j.get("speed",10)))); max_px=max(640,min(2560,int(j.get("max",1920))))
+        from concurrent.futures import ThreadPoolExecutor
+        t0=time.time()
+        def one(it):
+            try:
+                out,hit=avif_tiles(base64.b64decode(it["image_base64"]),quality,tile,speed,max_px)
+                return {"photo_id":it.get("photo_id"),**out,"cache":"hit" if hit else "miss"}
+            except Exception as e: return {"photo_id":it.get("photo_id"),"error":str(e)}
+        with ThreadPoolExecutor(max_workers=4) as ex: results=list(ex.map(one,items))
+        ms=(time.time()-t0)*1000
+        return self._send(200,{"results":results,"ms":round(ms,1),
+            "ms_per_photo":round(ms/max(1,len(items)),1)},ms=ms)
     def _embed(self):
         body, photo_id = self._body(), None
         q = parse_qs(urlparse(self.path).query)
