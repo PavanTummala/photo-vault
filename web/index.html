@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · avif-tiles · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v2 · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -126,24 +126,33 @@ function status(s){$('status').textContent=s}
 async function imgOf(file,max){const url=URL.createObjectURL(file);const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=url});
 const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
 c.width=im.width*sc;c.height=im.height*sc;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);return c}
-const TILE=640;let _fmt=null;
-async function tileFmt(){if(_fmt)return _fmt;const c=document.createElement('canvas');c.width=c.height=32;
-c.getContext('2d').fillRect(0,0,32,32);
-for(const[f,q]of[['image/avif',.62],['image/webp',.8]]){const b=await new Promise(r=>c.toBlob(r,f,q));
-if(b&&b.type===f)return _fmt={f,q}}return _fmt={f:'image/jpeg',q:.85}}
-const blobUrl=b=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(b)});
-async function encodeTiles(big){const{f,q}=await tileFmt(),tiles=[];
-for(let y=0;y<big.height;y+=TILE)for(let x=0;x<big.width;x+=TILE){
-const w=Math.min(TILE,big.width-x),h=Math.min(TILE,big.height-y),c=document.createElement('canvas');
-c.width=w;c.height=h;c.getContext('2d').drawImage(big,x,y,w,h,0,0,w,h);
-let b=await new Promise(r=>c.toBlob(r,f,q));if(!b||b.type!==f)b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
-tiles.push({x,y,w,h,fmt:b.type,bytes:b.size,data:await blobUrl(b)})}return tiles}
+const TILE=640;
+const enc=(c,f,q)=>new Promise(r=>c.toBlob(b=>r(b&&b.type===f?b:null),f,q));
+// iOS canvas AVIF encode can return PNG or near-lossless huge blobs: probe actual
+// type AND size per tile, keep smallest of AVIF/WebP/JPEG. Never trust format name.
+async function encodeTiles(big,jpeg92){
+ const cands=[['image/avif',.55],['image/webp',.8],['image/jpeg',.82]];
+ let tiles=[],total=0;
+ for(let y=0;y<big.height;y+=TILE)for(let x=0;x<big.width;x+=TILE){
+  const w=Math.min(TILE,big.width-x),h=Math.min(TILE,big.height-y),c=document.createElement('canvas');
+  c.width=w;c.height=h;c.getContext('2d').drawImage(big,x,y,w,h,0,0,w,h);
+  let best=null;for(const[f,q]of cands){const b=await enc(c,f,q);if(b&&(!best||b.size<best.size))best=b}
+  total+=best.size;tiles.push({x,y,w,h,fmt:best.type,bytes:best.size,data:await blobUrl(best)})}
+ // hard guard: sealed tiles must beat plain JPEG q92, else drop quality
+ if(jpeg92&&total>jpeg92*.92){const t2=await encodeTilesQ(big,.72);if(t2.total<total)return t2.tiles}
+ return tiles}
+async function encodeTilesQ(big,q){const tiles=[];let total=0;
+ for(let y=0;y<big.height;y+=TILE)for(let x=0;x<big.width;x+=TILE){
+  const w=Math.min(TILE,big.width-x),h=Math.min(TILE,big.height-y),c=document.createElement('canvas');
+  c.width=w;c.height=h;c.getContext('2d').drawImage(big,x,y,w,h,0,0,w,h);
+  const b=await enc(c,'image/jpeg',q);total+=b.size;
+  tiles.push({x,y,w,h,fmt:b.type,bytes:b.size,data:await blobUrl(b)})}
+ return{tiles,total}}
 function blurOf(big){const c=document.createElement('canvas'),sc=32/Math.max(big.width,big.height);
 c.width=Math.max(1,Math.round(big.width*sc));c.height=Math.max(1,Math.round(big.height*sc));
 c.getContext('2d').drawImage(big,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
 async function addFiles(fs){for(const f of fs){status('sealing tiles…');
-const big=await imgOf(f,2560),thumb=await imgOf(f,640),tiles=await encodeTiles(big);
-const jpeg92=dataBytes(big.toDataURL('image/jpeg',.92));
+const big=await imgOf(f,2560),thumb=await imgOf(f,640),jpeg92=dataBytes(big.toDataURL('image/jpeg',.92)),tiles=await encodeTiles(big,jpeg92);
 const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:thumb.toDataURL('image/jpeg',.82),
 blur:blurOf(big),tiles,tileFmt:tiles[0]?.fmt,jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
 photos.push(p);await put('photos',p)}status('');render();indexPending()}
@@ -159,8 +168,8 @@ for(const t of p.tiles||[])x.drawImage(await tileImage(p,t),t.x*sc,t.y*sc,t.w*sc
 return c}
 async function fullData(p,max,q){return (await stitch(p,max)).toDataURL('image/jpeg',q||.92)}
 // migrate old full-JPEG photos to tile blob in background
-async function migrateTiles(){for(const p of photos.filter(p=>!p.orig&&!p.origSize&&(p.jpeg92||p.full))){p.orig=p.jpeg92||dataBytes(p.full);p.origSize=p.orig;await put('photos',p)}for(const p of photos.filter(p=>p.full&&!p.tiles)){try{
-const big=await imgOfData(p.full,2560);p.orig=p.orig||p.origSize||p.originalSize||p.size||dataBytes(p.full);p.origSize=p.orig;p.tiles=await encodeTiles(big);p.blur=blurOf(big);
+async function migrateTiles(){for(const p of photos.filter(p=>p.tiles&&blobBytes(p)>(p.jpeg92||p.orig||1e18))){try{const big=await stitch(p);_tileImg.clear();p.tiles=await encodeTiles(big,p.jpeg92);p.tileFmt=p.tiles[0]?.fmt;await put('photos',p);render();if(!$('storage').classList.contains('hidden'))diag()}catch(e){}}for(const p of photos.filter(p=>!p.orig&&!p.origSize&&(p.jpeg92||p.full))){p.orig=p.jpeg92||dataBytes(p.full);p.origSize=p.orig;await put('photos',p)}for(const p of photos.filter(p=>p.full&&!p.tiles)){try{
+const big=await imgOfData(p.full,2560);p.orig=p.orig||p.origSize||p.originalSize||p.size||dataBytes(p.full);p.origSize=p.orig;p.tiles=await encodeTiles(big,p.jpeg92||dataBytes(p.full));p.blur=blurOf(big);
 p.tileFmt=p.tiles[0]?.fmt;p.jpeg92=p.jpeg92||dataBytes(p.full);delete p.full;await put('photos',p);render();if(!$('storage').classList.contains('hidden'))diag()}catch(e){}}}
 async function embed(dataUrl){if(!api())throw new Error('Set Face API URL in Storage first');
 status('waking face server…');
