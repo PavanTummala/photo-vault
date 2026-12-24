@@ -262,12 +262,16 @@ def feedback(body):
 def _vec(blob): return np.frombuffer(blob, dtype=np.float32).astype(np.float64)
 
 def assign(c, e):
-    """Best existing person by nearest member, if sim >= ASSIGN; else new."""
-    best, best_sim = None, ASSIGN
+    """Average-linkage assign: avg sim >=0.34 and nearest >=ASSIGN.
+    Single-linkage chaining mixed two people into one cluster."""
+    by = {}
     for r in c.execute("SELECT person_id, embedding FROM faces "
                        "WHERE person_id IS NOT NULL"):
-        s = float(e @ _vec(r["embedding"]))
-        if s >= best_sim: best, best_sim = r["person_id"], s
+        by.setdefault(r["person_id"], []).append(float(e @ _vec(r["embedding"])))
+    best, best_avg = None, 0.34
+    for pid, sims in by.items():
+        a = sum(sims) / len(sims)
+        if a >= best_avg and max(sims) >= ASSIGN: best, best_avg = pid, a
     if best is None:
         best = c.execute("INSERT INTO people(name) VALUES(NULL)").lastrowid
     return best

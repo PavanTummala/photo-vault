@@ -62,7 +62,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <button class="pill" id="showall" onclick="showAll()">Show all</button>
 <p id="status"></p>
 <p class="cap">People</p><div id="people" class="row"></div>
-<div id="otherwrap"></div>
+<div id="otherwrap"></div><div id="teachwrap"></div>
 <div class="try"><p class="cap" style="margin-top:0">Try</p><div id="try" class="row"></div></div>
 </div>
 <div id="results" class="hidden"><button class="back" onclick="goHome()">← back</button>
@@ -121,25 +121,52 @@ async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip|
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
-function cluster(){ // assign >=0.48, farthest-member guard, named clusters kept
-const named=people.filter(p=>p.name);people=[...named];
-for(const p of photos)for(const f of p.faces||[]){f.cluster=null;
-let best=null,bs=.48;for(const c of people){const ms=c.members.map(m=>sim(f.embedding,m));
-if(Math.min(...ms)>=.40&&Math.max(...ms)>=bs){bs=Math.max(...ms);best=c}}
-if(!best){best={id:crypto.randomUUID(),name:null,members:[],photos:[]};people.push(best)}
-best.members.push(f.embedding);if(!best.photos.includes(p.id))best.photos.push(p.id);f.cluster=best.id}
-people=people.filter(c=>c.photos.length);people.forEach(c=>put('people',c))}
+function cluster(){ // agglomerative average-linkage >=0.34 (EdgeFace: same 0.40+, cross ~0); tiny faces never seed/bridge
+const named=people.filter(p=>p.name&&(p.members||[]).some(m=>m.length===512));
+let cs=named.map(p=>({id:p.id,name:p.name,members:p.members.filter(m=>m.length===512),photos:[],items:[]}));
+const real=[],tiny=[];
+for(const p of photos)for(const f of p.faces||[]){f.cluster=null;if(!f.embedding||f.embedding.length!==512)continue;
+(isTiny(p,f)?tiny:real).push({p,f,e:f.embedding})}
+for(const it of real)cs.push({id:crypto.randomUUID(),name:null,members:[it.e],photos:[],items:[it]});
+const avg=(a,b)=>{let s=0;for(const x of a.members)for(const y of b.members)s+=sim(x,y);return s/(a.members.length*b.members.length)};
+for(;;){let bi=-1,bj=-1,bs=.34;
+for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){if(cs[i].name&&cs[j].name)continue;
+const s=avg(cs[i],cs[j]);if(s>=bs){bs=s;bi=i;bj=j}}
+if(bi<0)break;const a=cs[bi],b=cs[bj];
+if(b.name&&!a.name){a.id=b.id;a.name=b.name}
+a.members.push(...b.members);a.items.push(...b.items);cs.splice(bj,1)}
+// singleton rescue: strong nearest + clear margin over 2nd cluster
+for(const c of [...cs]){if(c.name||c.items.length!==1)continue;const e=c.items[0].e;
+const ranked=cs.filter(x=>x!==c&&x.items.length).map(x=>({x,a:avg(c,x),m:Math.max(...x.members.map(m=>sim(e,m)))})).sort((u,v)=>v.a-u.a);
+if(ranked[0]&&ranked[0].m>=.45&&ranked[0].a>=.28&&(!ranked[1]||ranked[0].a-ranked[1].a>=.12)){
+ranked[0].x.members.push(e);ranked[0].x.items.push(c.items[0]);cs.splice(cs.indexOf(c),1)}}
+// tiny/bg faces attach only on strong average, else Other faces singleton
+for(const it of tiny){let best=null,bs=.45;for(const c of cs){if(!c.items.length)continue;
+const s=c.members.reduce((t,m)=>t+sim(it.e,m),0)/c.members.length;if(s>=bs){bs=s;best=c}}
+if(best){best.items.push(it)}else cs.push({id:crypto.randomUUID(),name:null,members:[it.e],photos:[],items:[it]})}
+// borderline singletons -> ask user, never silently mix/split
+teachPrompts=[];const taught=JSON.parse(localStorage.getItem('pv-teach')||'{}');
+for(const c of [...cs]){if(c.name||c.items.length!==1)continue;const it=c.items[0];
+const ranked=cs.filter(x=>x!==c&&x.items.length>=2).map(x=>({x,a:avg(c,x),m:Math.max(...x.members.map(m=>sim(it.e,m)))})).sort((u,v)=>v.a-u.a);
+if(!ranked[0])continue;const key=it.p.id+'|'+[...new Set(ranked[0].x.items.map(i=>i.p.id))].sort().join(',');
+if(taught[key]==='yes'){ranked[0].x.members.push(it.e);ranked[0].x.items.push(it);cs.splice(cs.indexOf(c),1)}
+else if(taught[key]!=='no'&&(ranked[0].a>=.18||ranked[0].m>=.40)&&teachPrompts.length<3)
+teachPrompts.push({photoId:it.p.id,key,sim:+ranked[0].a.toFixed(2),clusterPhotos:[...new Set(ranked[0].x.items.map(i=>i.p.id))]})}
+people=cs.filter(c=>c.items.length).map(c=>{c.photos=[...new Set(c.items.map(i=>i.p.id))];
+for(const i of c.items)i.f.cluster=c.id;delete c.items;return c});
+people.forEach(c=>put('people',c))}
 async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value.trim();
 if(!f||!name)throw new Error('Photo and name required');
 const c=await imgOf(f,1024),faces=(await embed(c.toDataURL('image/jpeg',.85))).faces;
 if(!faces.length)throw new Error('No face found — try a clearer photo');
-const e=faces[0].embedding;let best=null,bs=.40;
-for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(e,m)));if(s>bs){bs=s;best=cl}}
+const e=faces[0].embedding;let best=null,bs=.34;
+for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(e,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
 await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+best.photos.length+' photos')}catch(e){$('perr').textContent=e.message}}
-async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.4;for(const cl of people){const s=Math.max(...cl.members.map(m=>sim(fs[0].embedding,m)));if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
+async function findPhoto(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{try{const c=await imgOf(i.files[0],1024),fs=(await embed(c.toDataURL('image/jpeg',.85))).faces;if(!fs.length)throw new Error('No face found');let best=null,bs=.34;for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(fs[0].embedding,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}if(best){sel=new Set([best.id]);view='results';render()}else status('No matching person yet')}catch(e){status(e.message)}};i.click()}
 function showAll(){sel.clear();$('q').value='';ranked=null;prompts=[];view='results';render()}
-let ranked=null,prompts=[];
+let ranked=null,prompts=[],teachPrompts=[];
+function teachFace(key,yes){const t=JSON.parse(localStorage.getItem('pv-teach')||'{}');t[key]=yes?'yes':'no';localStorage.setItem('pv-teach',JSON.stringify(t));cluster();render();status(yes?'merged ✓ learned':'kept separate ✓')}
 async function search(){view='results';ranked=null;prompts=[];render();
 let q=$('q').value.trim();const low=q.toLowerCase();
 if(!q||['all photos','everything'].includes(low))return;
@@ -195,6 +222,8 @@ $('people').innerHTML=mp.map(chipHtml).join('')+
 (mp.length?'':'<small style="width:100%">No people yet — add photos, faces cluster automatically.</small>');
 $('otherwrap').innerHTML=op.length?`<button class="other" onclick="showOther=!showOther;render()">Other faces · ${op.length} single-photo face${op.length==1?'':'s'} · ${showOther?'hide':'show'}</button>`+
 (showOther?`<div class="row">${op.map((c,i)=>chipHtml(c,mp.length+i)).join('')}</div>`:''):'';
+$('teachwrap').innerHTML=teachPrompts.map(t=>{const p=photos.find(x=>x.id===t.photoId);const ci=mp.findIndex(c=>t.clusterPhotos.some(id=>c.photos.includes(id)));
+return p?`<div class="card" style="margin:10px 0;padding:14px 18px;display:flex;gap:12px;align-items:center"><img src="${p.thumb}" style="width:56px;height:56px;object-fit:cover;border-radius:50%"><span>Same person as ${ci>=0?(mp[ci].name||'Person '+(ci+1)):'this person'}? <small>(${t.sim})</small></span><button class="btn" onclick="teachFace('${t.key}',true)">Yes</button><button class="ghost" onclick="teachFace('${t.key}',false)">No</button></div>`:''}).join('');
 const yr=new Date().getFullYear();
 $('try').innerHTML=[['all photos',`$('q').value='all photos';search()`],
 ['photos from '+yr,`$('q').value='${yr}';search()`],
