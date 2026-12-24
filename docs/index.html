@@ -40,6 +40,14 @@ h2{font-family:Italiana,serif;font-size:54px;font-weight:400;line-height:1.12;ma
 .btn{background:var(--sage);color:#fff;border:0;border-radius:999px;padding:12px 28px}
 .ghost{background:none;border:1px solid var(--line);border-radius:999px;padding:10px 22px}
 a{color:var(--sage)}small{color:var(--mut)}
+.hero{text-align:center;padding:34px 10px 6px}.hero .big{font-family:Italiana,serif;font-size:76px;line-height:1;color:var(--sage)}
+.hero .lab{letter-spacing:.28em;font-size:13px;color:var(--mut);text-transform:uppercase;font-family:Georgia,serif}
+.month{margin-top:20px}.month .pct{font-family:Italiana,serif;font-size:52px;color:var(--ink);line-height:1}
+.srow{display:flex;align-items:center;gap:14px;padding:12px 2px;border-bottom:1px solid var(--line)}
+.srow img{width:46px;height:46px;border-radius:14px;object-fit:cover;filter:blur(1.5px)}
+.srow .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .sz{text-align:right;font-size:16px}.srow .sv{color:var(--sage);font-weight:600}
+details{margin-top:26px;color:var(--mut)}details summary{cursor:pointer;padding:10px 2px}
 /* tabs */
 nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,253,248,.94);backdrop-filter:blur(14px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 nav .tab{border:0;background:none;padding:10px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:15px;color:#46525a}
@@ -70,13 +78,14 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div id="results" class="hidden"><button class="back" onclick="goHome()">← back</button>
 <h2 id="rhead" style="margin:2vh 0 8px;font-size:40px"></h2><div id="grid" class="grid"></div><div id="prompt"></div></div>
 <section id="storage" class="hidden"><h2 style="margin-top:4vh">storage</h2>
-<div class="card"><div id="diag"></div>
+<div id="diag"></div>
+<details><summary>Details</summary><div class="card"><div id="diagdetails"></div>
 <p><small>Face API (free backend, wakes in ~30s)</small>
 <input id="api" placeholder="https://photo-vault-face.onrender.com">
 <button class="btn" onclick="saveApi()">Save</button></p>
-<p><small>Photos stay in this browser. A 1024px copy is sent once to the face API for embeddings; photos are not stored there. Search by people and meaning — try “me in black jacket”.</small></p>
+<p><small>Photos stay in this browser. A copy is sent once to the face API for embeddings; photos are not stored there.</small></p>
 <p><a href="https://github.com/PavanTummala/photo-vault/issues">Share your experience</a></p>
-<button class="btn" style="background:#b3543f;width:100%;padding:16px;font-size:20px" onclick="clearVault()">Clear vault — start fresh</button><p><small id="buildver2"></small></p></div></section>
+<button class="btn" style="background:#b3543f;width:100%;padding:16px;font-size:20px" onclick="clearVault()">Clear vault — start fresh</button><p><small id="buildver2"></small></p></div></details></section>
 </section></main>
 <nav id="tabs" class="hidden">
 <button class="tab on" data-t="search" onclick="tab('search')"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</button>
@@ -331,13 +340,34 @@ else downloadPhoto(p)}catch(e){if(e.name!=='AbortError')status(e.message)}}
 async function downloadPhoto(p){const f=await photoFile(p),a=document.createElement('a');
 a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 status('decoded · '+(p.w||'')+'×'+(p.h||''))}
-function diag(){const faces=photos.flatMap(p=>p.faces||[]);
+function fmtB(b){if(b>=1073741824)return (b/1073741824).toFixed(2)+' GB';if(b>=1048576)return (b/1048576).toFixed(1)+' MB';if(b>=1024)return Math.round(b/1024)+' KB';return Math.round(b)+' B'}
+const dataBytes=u=>u?Math.round((u.length-u.indexOf(',')-1)*.75):0;
+function diag(){const rows=photos.map(p=>{const comp=dataBytes(p.full)+dataBytes(p.thumb);
+return {p,orig:p.orig||comp,comp,blur:dataBytes(p.thumb),full:dataBytes(p.full)}});
+const orig=rows.reduce((t,r)=>t+r.orig,0),comp=rows.reduce((t,r)=>t+r.comp,0),saved=Math.max(0,orig-comp);
+const savedPct=orig?Math.round(saved/orig*100):0;
+// Monthly blurry model: resting blurry thumb; opened/shared once a week,
+// only ~15% revealed, decoded copy kept that 1 day, then back to blur.
+// Time-averaged over a month vs gallery holding the original all month.
+const REVEAL=.15,avgMonth=rows.reduce((t,r)=>t+r.comp+(REVEAL*r.full)/7,0); // actual resting vault bytes + weekly decoded reveal
+const monthPct=orig?Math.max(0,Math.round((1-avgMonth/orig)*100)):0;
+$('diag').innerHTML=photos.length?`
+<div class="hero"><div class="lab">memory saved</div><div class="big">${fmtB(saved)}</div>
+<div>${fmtB(orig)} originals → ${fmtB(comp)} in vault · ${savedPct}% smaller</div></div>
+<div class="card month"><div class="lab" style="letter-spacing:.28em;font-size:13px;color:var(--mut);text-transform:uppercase;font-family:Georgia,serif">blurry, over a month</div>
+<div class="pct">${monthPct}% less</div>
+<div>than a usual gallery · avg ${fmtB(avgMonth)} vs ${fmtB(orig)}</div>
+<small>Assumes each photo is opened/shared once a week, ~15% revealed, decoded copy kept that day, blurry view the rest of the month. Gallery keeps the full original every day.</small></div>
+<p class="cap">Each photo</p>
+${rows.map(r=>`<div class="srow"><img src="${r.p.thumb}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
+<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)}<br><span class="sv">−${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
+:'<p class="empty">No photos yet — add some and see what you save.</p>';
+const faces=photos.flatMap(p=>p.faces||[]);
 const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
 const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length-bg} clear: ${cls.filter(x=>x!=='unassigned').join(', ')||'none'}${bg?` · ${bg} background ignored`:''}`}).join('<br>');
-$('diag').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
-<small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster. Group photos count for everyone in them, so people counts can overlap.</small><br>
-${perPhoto}<br>
-build ${BUILD}<br>Face API: ${api()}<br>Stored: up to 2560px JPEG q92 · decode exports that full stored image<br>Saved: ${Math.round(photos.reduce((s,p)=>s+p.orig,0)/1048576*10)/10} MB originals → ${Math.round(photos.reduce((s,p)=>s+p.full.length*.75,0)/1048576*10)/10} MB in vault</p>`}
+$('diagdetails').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
+<small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster.</small><br>
+${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: up to 2560px JPEG q92</p>`}
 async function clearVault(){if(!confirm('Clear ALL photos, people and caches in this browser and start fresh?'))return;
 await wipeAll();location.href=location.pathname+'?v=final'}
 </script></body></html>
