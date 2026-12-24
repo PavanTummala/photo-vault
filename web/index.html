@@ -145,7 +145,7 @@ async function addFiles(fs){for(const f of fs){status('sealing tiles…');
 const big=await imgOf(f,2560),thumb=await imgOf(f,640),tiles=await encodeTiles(big);
 const jpeg92=dataBytes(big.toDataURL('image/jpeg',.92));
 const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:thumb.toDataURL('image/jpeg',.82),
-blur:blurOf(big),tiles,tileFmt:tiles[0]?.fmt,jpeg92,orig:f.size,faces:null,w:big.width,h:big.height};
+blur:blurOf(big),tiles,tileFmt:tiles[0]?.fmt,jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
 photos.push(p);await put('photos',p)}status('');render();indexPending()}
 // lazy recall: stitch sealed tiles only when needed (share/index), never stored decoded
 const _tileImg=new Map(),_recalled=new Map();
@@ -159,9 +159,9 @@ for(const t of p.tiles||[])x.drawImage(await tileImage(p,t),t.x*sc,t.y*sc,t.w*sc
 return c}
 async function fullData(p,max,q){return (await stitch(p,max)).toDataURL('image/jpeg',q||.92)}
 // migrate old full-JPEG photos to tile blob in background
-async function migrateTiles(){for(const p of photos.filter(p=>p.full&&!p.tiles)){try{
-const big=await imgOfData(p.full,2560);p.tiles=await encodeTiles(big);p.blur=blurOf(big);
-p.tileFmt=p.tiles[0]?.fmt;p.jpeg92=dataBytes(p.full);delete p.full;await put('photos',p);render()}catch(e){}}}
+async function migrateTiles(){for(const p of photos.filter(p=>!p.orig&&!p.origSize&&(p.jpeg92||p.full))){p.orig=p.jpeg92||dataBytes(p.full);p.origSize=p.orig;await put('photos',p)}for(const p of photos.filter(p=>p.full&&!p.tiles)){try{
+const big=await imgOfData(p.full,2560);p.orig=p.orig||p.origSize||p.originalSize||p.size||dataBytes(p.full);p.origSize=p.orig;p.tiles=await encodeTiles(big);p.blur=blurOf(big);
+p.tileFmt=p.tiles[0]?.fmt;p.jpeg92=p.jpeg92||dataBytes(p.full);delete p.full;await put('photos',p);render();if(!$('storage').classList.contains('hidden'))diag()}catch(e){}}}
 async function embed(dataUrl){if(!api())throw new Error('Set Face API URL in Storage first');
 status('waking face server…');
 for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}catch(e){}await new Promise(r=>setTimeout(r,5000))}
@@ -387,7 +387,7 @@ function fmtB(b){if(b>=1073741824)return (b/1073741824).toFixed(2)+' GB';if(b>=1
 const dataBytes=u=>u?Math.round((u.length-u.indexOf(',')-1)*.75):0;
 function blobBytes(p){return dataBytes(p.blur)+dataBytes(p.thumb)+(p.tiles||[]).reduce((a,t)=>a+(t.bytes||dataBytes(t.data)),0)+(p.tiles?0:dataBytes(p.full))}
 function diag(){const rows=photos.map(p=>{const comp=blobBytes(p);
-return {p,orig:p.orig||comp,comp,jpeg:p.jpeg92||dataBytes(p.full)||comp,fmt:(p.tileFmt||'jpeg').replace('image/','').toUpperCase()}});
+const jpeg=p.jpeg92||dataBytes(p.full)||comp;return {p,orig:p.orig||p.origSize||p.originalSize||p.size||jpeg,comp,jpeg,fmt:(p.tileFmt||'jpeg').replace('image/','').toUpperCase()}});
 const orig=rows.reduce((t,r)=>t+r.orig,0),comp=rows.reduce((t,r)=>t+r.comp,0),jpeg=rows.reduce((t,r)=>t+r.jpeg,0);
 const saved=Math.max(0,orig-comp),savedPct=orig?Math.round(saved/orig*100):0;
 const vsJpeg=jpeg?Math.round((1-comp/jpeg)*100):0;
@@ -406,7 +406,7 @@ $('diag').innerHTML=photos.length?`
 <small>blur at rest · opened once a week · little revealed<br>${vsJpeg}% smaller than JPEG · ${monthVsJpeg}% less than Google-style compression monthly</small></div>
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${r.p.thumb}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
-<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">−${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
+<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
 :'<p class="empty">No photos yet.</p>';
 const faces=photos.flatMap(p=>p.faces||[]);
 const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
