@@ -149,7 +149,7 @@ for(const c of all)if(await canEncode(c[0]))out.push(c);return out.length?out:[[
 async function avifTiles(big){try{status('encoding AVIF…');
  const src=await new Promise(r=>big.toBlob(r,'image/jpeg',.92));
  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),120000);
- const r=await fetch(api()+'/avif?quality=60&tile=640&speed=6',{method:'POST',
+ const r=await fetch(api()+'/avif?quality=60&tile=640&speed=8',{method:'POST',
   headers:{'Content-Type':'image/jpeg'},body:src,signal:ctl.signal});clearTimeout(to);
  if(!r.ok)throw new Error('avif '+r.status);const j=await r.json();
  return j.tiles.map(t=>({x:t.x,y:t.y,w:t.w,h:t.h,fmt:'image/avif',
