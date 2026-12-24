@@ -380,9 +380,14 @@ Endpoints: `POST /embed` (faces + clip_embedding + tags/subtitle, backward
 compatible), `/embed/batch`, `/text-embed`, `/semantic-search`
 (`{text, person_id|face_embedding}`, returns `prompts[]` few-shot questions
 in the ambiguous band), `/feedback` (yes/no updates prototype / enrolls
-face), existing `/people`, `/search`, `/health`. Web search parses person
-name + meaning ("me in black jacket"), ranks locally by CLIP cosine inside
-the face cluster, shows subtitle under each photo, and teaches ambiguous faces with
+face), existing `/people`, `/search`, `/health`. Web search parses structure + meaning with no LLM (nothing extra on the
+512 MB backend): optional autocomplete chips / syntax
+(`name:Pavan date:2024-11 place:Hyderabad`) and natural phrasing share one
+parser — known names (exact/prefix/1-typo), dates (natural + relative),
+known places and and/or/not become filters, remaining meaning ranks locally
+by CLIP cosine inside that set ("Pavan and Naveen in Hyderabad, Nov 2024,
+black jacket, not blurry"). Varied-phrasing cases:
+`node web/search-parser.test.mjs` (51 assertions). shows subtitle under each photo, and teaches ambiguous faces with
 "Who is this? Person 1 / Person 2 / Someone new" (face crops; pick
 clusters it, re-reads the face hi-res with flip-averaged embedding, and
 trains the personal merge threshold).
