@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Photo Vault face+semantic API — YuNet/SFace + TinyCLIP-40M (MIT).
+"""Photo Vault face+semantic API — YuNet + EdgeFace-XS + MobileCLIP2-S0 (personal research only).
 Run: FACE_API_TOKEN=secret python3 app.py   (binds 0.0.0.0:8765)
 Photos are never stored; only face embeddings + bbox are indexed.
 
 POST /embed  raw image bytes (?photo_id=X or X-Photo-Id header)
              OR JSON {"image_base64": "...", "photo_id": "X"}
   -> {"photo_id": X|null, "faces":[{face_id, person_id, bbox, landmarks,
-      score, quality, embedding[128]}]}   (stored+clustered iff photo_id)
+      score, quality, embedding[512]}]}   (stored+clustered iff photo_id)
 GET  /people -> {"people":[{id, name, face_count, photo_count, photo_ids}]}
 POST /people/{id}/name {"name": "Naveen"} -> person
-POST /search {"embedding":[128]} OR {"person_id": 3} (alias cluster_id)
-             optional {"threshold": 0.363, "limit": 100}
+POST /search {"embedding":[512]} OR {"person_id": 3} (alias cluster_id)
+             optional {"threshold": 0.35, "limit": 100}
   -> {"results":[{photo_id, score, face_id, person_id}]} ranked desc
 DELETE /photos/{photo_id} -> {"deleted": photo_id, "faces": n}
 POST /text-embed {"text":"black jacket"} -> {"embedding":[512],"ms":n} (LRU cached)
-POST /semantic-search {"text":"black jacket","person_id":3?,"face_embedding":[128]?}
+POST /semantic-search {"text":"black jacket","person_id":3?,"face_embedding":[512]?}
   -> face intersect (sim>=0.42) ranked 0.8*clip+0.2*face; vectors never added
 POST /embed/batch {"images":[{"photo_id":X,"image_base64":...}]} batched CLIP
 Zero-shot first; ambiguous band -> prompts[] few-shot questions in results.
@@ -22,9 +22,9 @@ POST /feedback {"kind":"face|semantic","photo_id":X,"person_id":3?,
   "query":"black jacket"?,"label":"yes|no"} -> updates prototype/threshold;
   face yes reassigns that photo's nearest face to the person.
 /embed also returns clip_embedding[512], tags, subtitle (zero-shot, not generative)
-GET  /health -> {"ok":true,"model":"yunet+sface+tinyclip40m",...}
+GET  /health -> {"ok":true,"model":"yunet+edgeface-xs+mobileclip2-s0",...}
 Auth: Authorization: Bearer $FACE_API_TOKEN (required if env set, except /health).
-DB: $FACE_DB or ./faces.db beside this file. Cosine >= 0.363 = same person.
+DB: $FACE_DB or ./faces.db beside this file. EdgeFace cosine >= 0.42 = cluster assign (benchmark-stable 0.30-0.50).
 """
 import base64, collections, functools, hashlib, hmac, json, os, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,7 +40,26 @@ ASSIGN = float(os.environ.get("FACE_ASSIGN_SIM", "0.42"))  # join cluster;
 _lock = threading.Lock()
 _hits = {}
 _det = cv2.FaceDetectorYN.create(f"{HERE}/models/yunet.onnx", "", (640, 640), 0.6, 0.3, 5000)
-_rec = cv2.FaceRecognizerSF.create(f"{HERE}/models/sface.onnx", "")
+_edge=None; _edge_lock=threading.Lock()
+def edge():
+    global _edge
+    if _edge is None:
+        with _edge_lock:
+            if _edge is None:
+                import onnxruntime as ort
+                so=ort.SessionOptions(); so.intra_op_num_threads=2; so.enable_mem_pattern=False
+                _edge=ort.InferenceSession(f"{HERE}/models/edgeface-xs.onnx",so,providers=["CPUExecutionProvider"])
+    return _edge
+# ArcFace 112x112 template (EdgeFace training alignment)
+_TMPL=np.array([[38.2946,51.6963],[73.5318,51.5014],[56.0252,71.7366],[41.5493,92.3655],[70.7299,92.2041]],np.float64)
+def align(img,landmarks):
+    src=np.array(landmarks,np.float64); A=np.c_[src,np.ones(5)]
+    coef,*_=np.linalg.lstsq(A,_TMPL,rcond=None)  # similarity approx (affine)
+    M=coef.T.astype(np.float64)
+    # project affine to similarity: average scale, orthonormal rotation
+    a,b,c,d=M[0,0],M[0,1],M[1,0],M[1,1]; sc=np.sqrt(abs(a*d-b*c)) or 1
+    th=np.arctan2(c-b,a+d); M[:2,:2]=sc*np.array([[np.cos(th),-np.sin(th)],[np.sin(th),np.cos(th)]])
+    return cv2.warpAffine(img,M.astype(np.float32),(112,112),borderValue=0)
 
 def db():
     c = sqlite3.connect(DB)
@@ -76,8 +95,10 @@ def embed(img):
         _, faces = _det.detect(img)
         out = []
         for f in (faces if faces is not None else []):
-            aligned = _rec.alignCrop(img, f)
-            e = _rec.feature(aligned).flatten().astype(np.float64)
+            lm=[[float(f[4+2*i]),float(f[5+2*i])] for i in range(5)]
+            aligned = align(img, lm)
+            x=cv2.cvtColor(aligned,cv2.COLOR_BGR2RGB).astype(np.float32)/127.5-1
+            e = edge().run(None,{"input":x.transpose(2,0,1)[None]})[0][0].astype(np.float64)
             e /= np.linalg.norm(e) or 1
             out.append({
                 "bbox": [round(float(v)/scale, 1) for v in f[:4]],
@@ -85,10 +106,11 @@ def embed(img):
                                round(float(f[5+2*i])/scale, 1)] for i in range(5)],
                 "score": round(float(f[14]), 4),
                 "quality": round(float(f[14]) * min(1.0, float(f[2]*f[3]) / 6400), 4),
+                "rel_w": round(float(f[2])/img.shape[1],4),
                 "embedding": [round(float(v), 6) for v in e]})
     return out
 
-# --- TinyCLIP-40M semantic (MIT): int8 vision, fp32 text (int8 text -15pt R@1)
+# --- MobileCLIP2-S0 semantic (Apple AMLR, personal research): fp32 vision 256px, int8 text
 _clip=None; _clip_lock=threading.Lock()
 _warm={"clip":False,"labels":False,"ms":None}
 _cache=collections.OrderedDict(); _cache_lock=threading.Lock()
@@ -121,16 +143,16 @@ def clip():
                 from tokenizers import Tokenizer
                 so=ort.SessionOptions(); so.intra_op_num_threads=2; so.enable_mem_pattern=False  # Render 512MB
                 m=f"{HERE}/models"
-                _clip=(ort.InferenceSession(f"{m}/tinyclip-vision-int8.onnx",so,providers=["CPUExecutionProvider"]),
-                       ort.InferenceSession(f"{m}/tinyclip-text-int8.onnx",so,providers=["CPUExecutionProvider"]),
-                       Tokenizer.from_file(f"{m}/tinyclip-tokenizer.json"))
+                _clip=(ort.InferenceSession(f"{m}/mobileclip2-vision.onnx",so,providers=["CPUExecutionProvider"]),
+                       ort.InferenceSession(f"{m}/mobileclip2-text-int8.onnx",so,providers=["CPUExecutionProvider"]),
+                       Tokenizer.from_file(f"{m}/mobileclip2-tokenizer.json"))
     return _clip
-_MEAN=np.array([.48145466,.4578275,.40821073],np.float32); _STD=np.array([.26862954,.26130258,.27577711],np.float32)
+_MEAN=np.zeros(3,np.float32); _STD=np.ones(3,np.float32)  # MobileCLIP2 export: mean0 std1
 def _prep(img):
-    im=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); h,w=im.shape[:2]; sc=224/min(h,w)
+    im=cv2.cvtColor(img,cv2.COLOR_BGR2RGB); h,w=im.shape[:2]; sc=256/min(h,w)
     im=cv2.resize(im,(round(w*sc),round(h*sc)),interpolation=cv2.INTER_AREA)
-    y,x=(im.shape[0]-224)//2,(im.shape[1]-224)//2
-    im=im[y:y+224,x:x+224].astype(np.float32)/255
+    y,x=(im.shape[0]-256)//2,(im.shape[1]-256)//2
+    im=im[y:y+256,x:x+256].astype(np.float32)/255
     return ((im-_MEAN)/_STD).transpose(2,0,1)
 def clip_images(imgs):
     vis,_,_=clip(); batch=np.stack([_prep(i) for i in imgs])
@@ -139,8 +161,7 @@ def clip_images(imgs):
 @functools.lru_cache(maxsize=512)
 def _text_vec(text):
     _,txt,tok=clip(); ids=tok.encode(text).ids[:77]
-    feed={"input_ids":np.array([ids+[0]*(77-len(ids))],np.int64),
-          "attention_mask":np.array([[1]*len(ids)+[0]*(77-len(ids))],np.int64)}
+    feed={"input_ids":np.array([ids+[0]*(77-len(ids))],np.int64)}
     v=txt.run(None,feed)[0][0].astype(np.float64); return tuple(v/(np.linalg.norm(v) or 1))
 def text_vec(text):
     t=text.strip().lower()
@@ -186,7 +207,7 @@ def semantic_search(body):
     out=sorted(out,key=lambda x:-x["score"])[:limit]
     prompts=[]
     for r in out[:5]:  # ambiguous: weak clip, or face near assign threshold
-        if r["clip_score"]<0.24:
+        if r["clip_score"]<0.18:
             prompts.append({"kind":"semantic","photo_id":r["photo_id"],
                 "query":text,"score":r["clip_score"],
                 "question":f"Is this '{text}'?"})
@@ -195,7 +216,7 @@ def semantic_search(body):
                 "person_id":body.get("person_id"),"score":r["face_score"],
                 "question":"Is this the same person?"})
     return {"results":out,"prompts":prompts[:3],
-            "confident":bool(out and out[0]["clip_score"]>=0.24)}
+            "confident":bool(out and out[0]["clip_score"]>=0.18)}
 
 def feedback(body):
     _search_cache.clear()
@@ -263,7 +284,7 @@ def store(photo_id, faces, clip_vec=None, tags=None):
         c.execute("DELETE FROM faces WHERE photo_id=?", (photo_id,))
         for f in faces:
             e = np.array(f["embedding"], dtype=np.float64)
-            f["person_id"] = assign(c, e)
+            f["person_id"] = assign(c, e) if f.get("rel_w",1)>=0.07 else None  # tiny bg faces never join a Person
             f["face_id"] = c.execute(
                 "INSERT INTO faces(photo_id,person_id,bbox,landmarks,score,"
                 "quality,embedding) VALUES(?,?,?,?,?,?,?)",
@@ -286,12 +307,12 @@ def people_list(c):
     return out
 
 def search(body):
-    thr = float(body.get("threshold", 0.363))
+    thr = float(body.get("threshold", 0.35))
     limit = int(body.get("limit", 100))
     with db() as c:
         if body.get("embedding"):
             q = np.array(body["embedding"], dtype=np.float64)
-            if q.shape != (128,): raise ValueError("embedding must be 128-d")
+            if q.shape != (512,): raise ValueError("embedding must be 512-d (EdgeFace)")
             q /= np.linalg.norm(q) or 1
             queries = [q]
         else:
@@ -340,9 +361,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/health":
             with db() as c:
                 n = c.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
-            return self._send(200, {"ok": True, "model": "yunet+sface+tinyclip40m",
-                "dim": 128, "clip_dim": 512, "indexed_faces": n,
-                "semantic": os.path.exists(f"{HERE}/models/tinyclip-vision-int8.onnx"),
+            return self._send(200, {"ok": True, "model": "yunet+edgeface-xs+mobileclip2-s0",
+                "dim": 512, "clip_dim": 512, "indexed_faces": n,
+                "semantic": os.path.exists(f"{HERE}/models/mobileclip2-vision.onnx"),
                 "warm":_warm,"cache":{"entries":len(_cache),**_stats,
                 "text":_text_vec.cache_info()._asdict()}})
         if not self._auth(): return
@@ -427,7 +448,7 @@ class H(BaseHTTPRequestHandler):
             ms=(time.time()-t_all)*1000
             return self._send(200,{"photo_id":photo_id,"faces":faces,
                 "clip_embedding":hit["clip"],"tags":tags,"subtitle":subtitle,
-                "cache":"hit","hash":h[:16],
+                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs",
                 "ms":{"face":0,"clip":0,"total":round(ms,1)}},cache="HIT",ms=ms)
         _stats["embed_miss"]+=1
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
@@ -442,7 +463,7 @@ class H(BaseHTTPRequestHandler):
         ms=(time.time()-t_all)*1000
         self._send(200, {"photo_id": photo_id, "faces": faces,
             "clip_embedding":clip_list,
-            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],
+            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs",
             "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1),"total":round(ms,1)}},
             cache="MISS",ms=ms)
     def _embed_batch(self):

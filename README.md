@@ -355,20 +355,20 @@ the service URL is baked into the web app (override in Storage if self-hosting).
 
 ## Face + semantic API (2026-12-24)
 
-Best truly-open tradeoff, benchmarked: **YuNet + SFace** face (Apache-2.0,
-128-d, LFW 99.6) + **TinyCLIP-ViT-40M-32-Text-19M** semantic (Microsoft, MIT,
-512-d, ImageNet zero-shot 59.8, int8 vision+text fits Render 512MB).
-Rejected with evidence: MobileCLIP2 (best tiny accuracy, Apple AMLR
-research-only weights), SigLIP2-base (Apache-2.0, stronger, ~354 MB quantized
-— too heavy for free tier), AuraFace (Apache-2.0, LFW 99.65, 105 MB int8
-ResNet-100 — latency/size), EdgeFace/AdaFace/ArcFace weights (non-commercial),
-BLIP/Moondream captions (≥990 MB / ~2B — subtitles are zero-shot TinyCLIP tags).
+Best research pair, benchmarked vs TinyCLIP+SFace: **YuNet + EdgeFace-XS**
+face (512-d, LFW 99.73, 7 MB, ~14 ms/face) + **MobileCLIP2-S0** semantic
+(512-d, ImageNet zero-shot 71.5, fp32 vision + int8 text ~106 MB).
+**Personal research only**: MobileCLIP2 = Apple AMLR research-only weights,
+EdgeFace-XS weights CC-BY-NC-SA-4.0 — not commercial/public-product use;
+TinyCLIP (MIT) + SFace (Apache-2.0) remains the licence-clean pair.
+Absent-concept separation: beach/dog max cos 0.10/0.08 vs TinyCLIP 0.26/0.25.
+Subtitles are zero-shot MobileCLIP2 tags (no generative caption model).
 
 ```mermaid
 flowchart LR
-    P[photo] --> F[YuNet+SFace<br/>face 128-d]
-    P --> C[TinyCLIP vision int8<br/>image 512-d + tags]
-    Q["me in black jacket"] --> T[TinyCLIP text int8<br/>query 512-d, LRU cached]
+    P[photo] --> F[YuNet+EdgeFace-XS<br/>face 512-d]
+    P --> C[MobileCLIP2-S0 vision<br/>image 512-d + tags]
+    Q["me in black jacket"] --> T[MobileCLIP2 text int8<br/>query 512-d, LRU cached]
     F --> I{intersect<br/>face sim ≥ 0.42}
     C --> R[rank 0.8·CLIP + 0.2·face]
     T --> R

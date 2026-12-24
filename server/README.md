@@ -1,6 +1,8 @@
 # Photo Vault — Face API (MacBook server)
 
-YuNet + SFace face (Apache-2.0) + TinyCLIP-40M semantic (MIT, int8 vision+text),
+YuNet detector + EdgeFace-XS face (512-d) + MobileCLIP2-S0 semantic (512-d).
+**Personal research only** — MobileCLIP2 Apple AMLR research-only weights,
+EdgeFace-XS weights CC-BY-NC-SA-4.0; not commercial/public-product use.
 indexed in SQLite on the Mac. **Photos are never stored** — only face
 embeddings + bounding boxes, keyed by the app's `photo_id`.
 
@@ -12,7 +14,7 @@ iPhone / web app                     MacBook (this server)
 add photo → vault blob (local)
 send small copy + photo_id  ──────▶  POST /embed
                                        YuNet: detect all faces
-                                       align 112×112 → SFace embedding
+                                       align 112×112 → EdgeFace embedding
                                        store in SQLite, assign to a
                                        person cluster (sim ≥ 0.42,
                                        else new Person N)
@@ -34,7 +36,7 @@ photo itself is never needed again after indexing.
 ```sh
 cd server
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-sh fetch-models.sh          # pinned download, SHA-256 verified (~38 MB)
+sh fetch-models.sh          # pinned download, SHA-256 verified (~113 MB)
 FACE_API_TOKEN=pick-a-long-secret .venv/bin/python app.py
 # face api on 0.0.0.0:8765
 ```
@@ -63,22 +65,22 @@ curl -H "Authorization: Bearer $FACE_API_TOKEN" -H 'Content-Type: application/js
      -d '{"name":"Naveen"}' localhost:8765/people/3/name
 curl -H "Authorization: Bearer $FACE_API_TOKEN" -H 'Content-Type: application/json' \
      -d '{"person_id":3}' localhost:8765/search
-# or {"embedding":[128 floats], "threshold":0.42, "limit":100}
+# or {"embedding":[512 floats], "threshold":0.42, "limit":100}
 curl -X DELETE -H "Authorization: Bearer $FACE_API_TOKEN" \
      localhost:8765/photos/IMG_001
 ```
 
 `/embed` → `{"photo_id": ..., "faces":[{"face_id":1,"person_id":3,
 "bbox":[x,y,w,h],"landmarks":[[x,y]×5],"score":0.9,"quality":0.9,
-"embedding":[128 floats]}]}` — embedding L2-normalized.
+"embedding":[512 floats]}]}` — embedding L2-normalized.
 `/people` → `{"people":[{"id":3,"name":"Naveen","face_count":8,
 "photo_count":6,"photo_ids":[...]}]}`.
 `/search` → `{"results":[{"photo_id":...,"score":0.91,"face_id":1,
 "person_id":3}]}` ranked by similarity, best face per photo.
 
-Cosine similarity **≥ 0.363 = same person** (OpenCV's SFace threshold,
-`/search` default). Cluster assignment uses **≥ 0.42** (`FACE_ASSIGN_SIM`)
-because small faces in group photos false-merge below that; a face that
+Cosine similarity **≥ 0.35** (`/search` default). Cluster assignment uses
+**≥ 0.42** (`FACE_ASSIGN_SIM`, benchmark-stable 0.30–0.50 for EdgeFace);
+faces under 7% frame width are indexed but never join a Person; a face that
 doesn't join stays its own Person and can still be found via `/search`
 at the lower threshold, or named/merged later.
 

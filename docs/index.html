@@ -117,7 +117,7 @@ const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'appli
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
 return await r.json()}
-async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip)){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
+async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs')){try{const fc=await imgOfData(p.full,1024);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
@@ -148,11 +148,11 @@ for(const c of people){if(c.name&&low.includes(c.name.toLowerCase())){sel.add(c.
 q=q.replace(/\b(me|photos?|images?|show|all|of|in|the|with)\b/gi,' ').replace(/\s+/g,' ').trim();
 if(!q){render();return}
 try{status('searching meaning…');
-let v=JSON.parse(localStorage.getItem('pv-text-'+q.toLowerCase())||'null');
+let v=JSON.parse(localStorage.getItem('pv-text-mc2-'+q.toLowerCase())||'null');
 if(!v){const r=await fetch(api()+'/text-embed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})});
 if(!r.ok)throw new Error('semantic API '+r.status);
-v=(await r.json()).embedding;try{localStorage.setItem('pv-text-'+q.toLowerCase(),JSON.stringify(v))}catch(e){}}
-const proto=JSON.parse(localStorage.getItem('pv-proto-'+q.toLowerCase())||'null');
+v=(await r.json()).embedding;try{localStorage.setItem('pv-text-mc2-'+q.toLowerCase(),JSON.stringify(v))}catch(e){}}
+const proto=JSON.parse(localStorage.getItem('pv-proto-mc2-'+q.toLowerCase())||'null');
 if(proto){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)}
 let pool=photos.filter(p=>p.clip);
 if(sel.size)pool=pool.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
@@ -161,7 +161,7 @@ prompts=ranked.filter(x=>x.s<.24).slice(0,3).map(x=>({photo_id:x.p.id,query:q,sc
 status(ranked.length&&ranked[0].s>=.24?'':'not sure — teach me below');render()}
 catch(e){status(e.message)}}
 async function teach(pid,query,yes){const p=photos.find(x=>x.id===pid);if(!p||!p.clip)return;
-const key='pv-proto-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
+const key='pv-proto-mc2-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
 proto=proto.map((x,i)=>x+(yes?.25:-.25)*p.clip[i]);const n=Math.hypot(...proto)||1;
 localStorage.setItem(key,JSON.stringify(proto.map(x=>x/n)));
 prompts=prompts.filter(x=>x.photo_id!==pid);status(yes?'learned ✓':'noted ✓');render();
