@@ -116,7 +116,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v15-exif · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v16-revealbytes · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -643,7 +643,7 @@ const ox=(c.width-(p.w||src.width)*sc)/2,oy=(c.height-(p.h||src.height)*sc)/2;
 if(sx==null)ctx.drawImage(src,ox,oy,(p.w||src.width)*sc,(p.h||src.height)*sc);
 else ctx.drawImage(src,sx,sy,sw,sh,ox+sx*sc,oy+sy*sc,sw*sc,sh*sc);return{sc,ox,oy}};
 x.imageSmoothingEnabled=true;cover(x,base); // tiny blur base only
-const pts=strokes[p.id]||[];if(!pts.length){b.textContent='scratch · tap to open';return}
+const pts=strokes[p.id]||[];if(!pts.length){_recalled.delete(p.id);b.textContent='blur '+fmtB(sizeOf(p.thumb))+' · scratch';return}
 const m=document.createElement('canvas');m.width=c.width;m.height=c.height;const mx=m.getContext('2d');
 mx.fillStyle='#fff';pts.forEach(([px,py])=>{mx.beginPath();mx.arc(px*c.width,py*c.height,c.width*.1,0,7);mx.fill()});
 // decode ONLY tiles the stroke touches; rest stays sealed
@@ -656,9 +656,9 @@ _recalled.set(p.id,touched.reduce((a,t)=>a+(t.blob?t.blob.size:t.bytes||0),0))}
 else{const im=new Image();await new Promise(r=>{im.onload=r;im.src=p.full||thumbUrl(p)});cover(sx2,im)}
 sx2.globalCompositeOperation='destination-in';sx2.drawImage(m,0,0);x.drawImage(sh,0,0);
 const d=mx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=16)if(d[i])n++;
-b.textContent=Math.round(n/(d.length/16)*100)+'% revealed · '+touched.length+'/'+(p.tiles||[]).length+' tiles'}
+const rb=_recalled.get(p.id)||0;b.textContent=Math.round(n/(d.length/16)*100)+'% · blur '+fmtB(sizeOf(p.thumb))+' + revealed '+fmtB(rb)+' = '+fmtB(sizeOf(p.thumb)+rb)+' in use · session only'}
 function openViewer(p){cur=p;$('vwrap').innerHTML='';$('vwrap').append(tile(p,true));viewer.showModal()}
-function resetBlur(){if(cur)delete strokes[cur.id];viewer.close();render()}
+function resetBlur(){if(cur){delete strokes[cur.id];_recalled.delete(cur.id)}viewer.close();render()}
 async function photoFile(p){const c=await stitch(p);const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
 const name=(p.name||'photo').replace(/\.[^.]+$/,'')+'.jpg';return new File([blob],name,{type:'image/jpeg'})}
 async function sharePhoto(p){try{const f=await photoFile(p);
@@ -677,11 +677,11 @@ const saved=Math.max(0,orig-comp),savedPct=orig?Math.round(saved/orig*100):0;
 $('diag').innerHTML=photos.length?`
 <div class="hero"><div class="big">${savedPct}%</div>
 <div class="lab">saved · ${fmtB(saved)}</div>
-<div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
+<div style="color:var(--mut)">in use now ${fmtB(rows.reduce((t,r)=>t+sizeOf(r.p.thumb)+(_recalled.get(r.p.id)||0),0))} · blur + revealed · session only, disk unchanged</div><div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
 ${rows.some(r=>r.fmt!=='AVIF')?`<div class="card" style="text-align:center"><b>${window._avifProg||'AVIF conversion pending'}</b><br><small>${localStorage.getItem('pv-avif-error')||''}</small><br><button class="btn" onclick="migrateTiles().then(diag)">Convert to AVIF now</button></div>`:''}
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${thumbUrl(r.p)}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
-<span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
+<span class="sz">blur ${fmtB(sizeOf(r.p.thumb))} + revealed ${fmtB(_recalled.get(r.p.id)||0)} · ${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
 :'<p class="empty">No photos yet.</p>';
 const faces=photos.flatMap(p=>p.faces||[]);
 const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(f=>{const c=people.find(x=>x.id===f.cluster);return c?personLabel(c):'unassigned'}))];
