@@ -116,7 +116,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v17-rafscratch · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v18-lazyram · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -242,10 +242,13 @@ date:ex.taken||now,dateSource:ex.taken?'exif':'upload',thumb:await thumbBlob(big
 tiles,tileFmt:tiles[0]?.fmt,avifTried:tiles.every(t=>t.fmt==='image/avif'),jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
 photos.push(p);await put('photos',p) }}));status('finding people…');render();await indexPending();status('people ready ✓ · AVIF in background');migrateTiles()}
 // lazy recall: stitch sealed tiles only when needed (share/index), never stored decoded
-const _tileImg=new Map(),_recalled=new Map();
-function tileImage(p,t){const k=p.id+':'+t.x+','+t.y;if(_tileImg.has(k))return _tileImg.get(k);
-const pr=new Promise((r,j)=>{const im=new Image();im.onload=()=>r(im);im.onerror=j;im.src=t.blob?srcOf(t.blob):t.data});
-_tileImg.set(k,pr);return pr}
+const _tileImg=new Map(),_recalled=new Map();let _tileRam=0;const TILE_RAM_CAP=24*1048576;
+function _tileTrim(){while(_tileRam>TILE_RAM_CAP&&_tileImg.size>1){const k=_tileImg.keys().next().value,e=_tileImg.get(k);_tileImg.delete(k);_tileRam-=e.bytes;if(e.im)e.im.src=''}}
+function tileImage(p,t){const k=p.id+':'+t.x+','+t.y;const hit=_tileImg.get(k);
+if(hit){_tileImg.delete(k);_tileImg.set(k,hit);return hit.pr} // LRU touch
+const e={bytes:(t.w||640)*(t.h||640)*4,im:null};_tileRam+=e.bytes;
+e.pr=new Promise((r,j)=>{const im=new Image();e.im=im;im.onload=()=>{const b=(im.naturalWidth||t.w||640)*(im.naturalHeight||t.h||640)*4;_tileRam+=b-e.bytes;e.bytes=b;_tileTrim();r(im)};im.onerror=j;im.src=t.blob?srcOf(t.blob):t.data});
+_tileImg.set(k,e);_tileTrim();return e.pr}
 async function stitch(p,max){if(p.full&&!p.tiles)return imgOfData(p.full,max||9999);
 const sc=Math.min(1,(max||9999)/Math.max(p.w,p.h)),c=document.createElement('canvas');
 c.width=Math.round(p.w*sc);c.height=Math.round(p.h*sc);const x=c.getContext('2d');
@@ -261,7 +264,7 @@ async function migrateRun(){let changed=0,done=0,total=photos.filter(p=>!isAvif(
 let _mi=0;await Promise.all(Array.from({length:1},async()=>{while(_mi<photos.length){const p=photos[_mi++];const legacy=p.full||p.blur||typeof p.thumb==='string'||
  (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity))||(p.tiles&&!isAvif(p));
  if(!legacy)continue;
- try{status('shrinking vault…');const big=await stitch(p);_tileImg.clear();
+ try{status('shrinking vault…');const big=await stitch(p);_tileImg.clear();_tileRam=0;
   p.orig=p.orig||p.origSize||p.originalSize||p.size||p.jpeg92||dataBytes(p.full);p.origSize=p.orig;
   p.jpeg92=p.jpeg92||dataBytes(big.toDataURL('image/jpeg',.92));
   const nt=await encodeTiles(big,p.jpeg92);const nBytes=nt.reduce((a,t)=>a+t.blob.size,0);
@@ -626,7 +629,7 @@ const d=document.createElement('div');d.className='tile';if(full)d.style.aspectR
 const c=document.createElement('canvas');
 if(full){const sc=Math.min(1,1080/Math.max(p.w||1080,p.h||1080));c.width=Math.round((p.w||1080)*sc);c.height=Math.round((p.h||1080)*sc)}else{c.width=360;c.height=360}
 d.append(c);const b=document.createElement('span');b.className='badge';d.append(b);
-drawScratch(c,p,b,full);(window.requestIdleCallback||setTimeout)(()=>(p.tiles||[]).forEach(t=>tileImage(p,t).then(im=>im.decode&&im.decode()).catch(()=>{})));c.onpointerenter=()=>(p.tiles||[]).forEach(t=>tileImage(p,t));
+drawScratch(c,p,b,full); // lazy: tiles decode only where scratched, never grid pre-decode
 let moved=false;c.onpointerdown=e=>{moved=false;try{c.setPointerCapture(e.pointerId)}catch(_){}stroke(e,c,p,b,full)};
 c.onpointermove=e=>{if(e.buttons){moved=true;stroke(e,c,p,b,full)}};
 if(!full)c.onclick=()=>{if(!moved)openViewer(p)};
@@ -637,7 +640,7 @@ function stroke(e,c,p,b,full){const r=c.getBoundingClientRect();
 if(!_raf.has(c))_raf.set(c,requestAnimationFrame(()=>{_raf.delete(c);drawScratch(c,p,b,full)}))}
 const _baseCache=new Map();
 async function drawScratch(c,p,b,full){const x=c.getContext('2d');
-let baseImg=_baseCache.get(p.id);if(!baseImg){baseImg=new Image();await new Promise(r=>{baseImg.onload=r;baseImg.src=thumbUrl(p)});_baseCache.set(p.id,baseImg)}
+let baseImg=_baseCache.get(p.id);if(baseImg){_baseCache.delete(p.id);_baseCache.set(p.id,baseImg)}else{baseImg=new Image();await new Promise(r=>{baseImg.onload=r;baseImg.src=thumbUrl(p)});_baseCache.set(p.id,baseImg);while(_baseCache.size>24)_baseCache.delete(_baseCache.keys().next().value)}
 const base=document.createElement('canvas');{const sc=24/Math.max(baseImg.width,baseImg.height);
 base.width=Math.max(1,Math.round(baseImg.width*sc));base.height=Math.max(1,Math.round(baseImg.height*sc));
 base.getContext('2d').drawImage(baseImg,0,0,base.width,base.height)}
@@ -677,10 +680,19 @@ function diag(){const rows=photos.map(p=>{const comp=blobBytes(p);
 const jpeg=p.jpeg92||dataBytes(p.full)||comp;return {p,orig:p.orig||p.origSize||p.originalSize||p.size||jpeg,comp,jpeg,fmt:(actualFmt(p)||'jpeg').replace('image/','').toUpperCase()}});
 const orig=rows.reduce((t,r)=>t+r.orig,0),comp=rows.reduce((t,r)=>t+r.comp,0),jpeg=rows.reduce((t,r)=>t+r.jpeg,0);
 const saved=Math.max(0,orig-comp),savedPct=orig?Math.round(saved/orig*100):0;
+// RAM estimate (honest, bounded): gallery = grid cache for whole library
+// (cap 100 cells) + one full-size decode on open (capped dims = conservative
+// proxy for original). Vault = grid cache for search-narrowed set only +
+// actually-decoded touched tiles (LRU-capped). Decoded bitmap = w*h*4.
+const narrowed=view==='results'?results().length:photos.length;
+const cell=360*360*4,avgFull=photos.length?photos.reduce((t,p)=>t+(p.w||1600)*(p.h||1200)*4,0)/photos.length:0;
+const galRam=Math.min(photos.length,100)*cell+avgFull;
+const vaultRam=Math.min(narrowed,100)*cell+_tileRam;
+const ramPct=galRam?Math.max(0,Math.round((1-vaultRam/galRam)*100)):0;
 $('diag').innerHTML=photos.length?`
 <div class="hero"><div class="big">${savedPct}%</div>
-<div class="lab">saved · ${fmtB(saved)}</div>
-<div style="color:var(--mut)">in use now ${fmtB(rows.reduce((t,r)=>t+sizeOf(r.p.thumb)+(_recalled.get(r.p.id)||0),0))} · blur + revealed · session only, disk unchanged</div><div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
+<div class="lab">disk saved · ${fmtB(saved)}</div>
+<div style="color:var(--mut)">RAM est. saved ~${ramPct}% · ${fmtB(galRam)} → ${fmtB(vaultRam)} vs gallery · search ${narrowed} of ${photos.length} · touched tiles only</div><div style="color:var(--mut)">${fmtB(orig)} → ${fmtB(comp)} · ${[...new Set(rows.map(r=>r.fmt))].join('+')} tiles</div></div>
 ${rows.some(r=>r.fmt!=='AVIF')?`<div class="card" style="text-align:center"><b>${window._avifProg||'AVIF conversion pending'}</b><br><small>${localStorage.getItem('pv-avif-error')||''}</small><br><button class="btn" onclick="migrateTiles().then(diag)">Convert to AVIF now</button></div>`:''}
 <p class="cap">Each photo</p>
 ${rows.map(r=>`<div class="srow"><img src="${thumbUrl(r.p)}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
