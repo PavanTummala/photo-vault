@@ -352,8 +352,17 @@ def search(body):
 
 _avif_cache=collections.OrderedDict(); _avif_lock=threading.Lock()
 _heavy=threading.BoundedSemaphore(1)  # Render 512MB: never AVIF+embed/batch concurrently
+def _unload_models():
+    # AVIF beside CLIP+EdgeFace arenas OOMs 512MB; drop sessions, reload lazily later
+    global _clip,_edge,_label_vecs
+    if _clip is None and _edge is None: return
+    _clip=None; _edge=None; _label_vecs=None; _text_vec.cache_clear(); _seen_text.clear()
+    _warm.update(clip=False,labels=False)
+    import gc,ctypes; gc.collect()
+    try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception: pass
 def avif_tiles(body,quality=60,tile=640,speed=10,max_px=1600):
-    max_px=min(max_px,1600)
+    max_px=min(max_px,1600); _unload_models()
     key=hashlib.sha256(body).hexdigest()+f":{quality}:{tile}:{speed}:{max_px}"
     with _avif_lock:
         v=_avif_cache.get(key)
