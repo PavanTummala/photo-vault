@@ -466,8 +466,8 @@ class H(BaseHTTPRequestHandler):
                 faces=store(str(photo_id),faces,vec,tags); _stored_hash[str(photo_id)]=h
             ms=(time.time()-t_all)*1000
             return self._send(200,{"photo_id":photo_id,"faces":faces,
-                "clip_embedding":hit["clip"],"tags":tags,"subtitle":subtitle,
-                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v3",
+                "clip_embedding":hit["clip"],"clip_model":"mobileclip2-s0-clip-v4","tags":tags,"subtitle":subtitle,
+                "cache":"hit","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v4",
                 "ms":{"face":0,"clip":0,"total":round(ms,1)}},cache="HIT",ms=ms)
         _stats["embed_miss"]+=1
         img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
@@ -481,8 +481,8 @@ class H(BaseHTTPRequestHandler):
         if photo_id: faces = store(str(photo_id), faces, vec, tags); _stored_hash[str(photo_id)]=h
         ms=(time.time()-t_all)*1000
         self._send(200, {"photo_id": photo_id, "faces": faces,
-            "clip_embedding":clip_list,
-            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v3",
+            "clip_embedding":clip_list,"clip_model":"mobileclip2-s0-clip-v4",
+            "tags":tags,"subtitle":subtitle,"cache":"miss","hash":h[:16],"model":"mobileclip2-s0+edgeface-xs-v4",
             "ms":{"face":round(face_ms,1),"clip":round(clip_ms,1),"total":round(ms,1)}},
             cache="MISS",ms=ms)
     def _embed_batch(self):
@@ -513,7 +513,7 @@ class H(BaseHTTPRequestHandler):
                     "clip":[round(float(x),6) for x in vec],"tags":tags,"subtitle":subtitle})
             if it.get("photo_id"): faces=store(str(it["photo_id"]),faces,vec,tags)
             out.append({"photo_id":it.get("photo_id"),"faces":faces,
-                "clip_embedding":[round(float(x),6) for x in vec],
+                "clip_embedding":[round(float(x),6) for x in vec],"clip_model":"mobileclip2-s0-clip-v4",
                 "tags":tags,"subtitle":subtitle,"cache":"hit" if hit else "miss"})
         self._send(200,{"results":out,"ms":{"clip_batch":round(clip_ms,1),
             "clip_per_photo":round(clip_ms/max(1,len(imgs)),1)}})

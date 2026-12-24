@@ -119,10 +119,11 @@ const r=await fetch(api()+'/embed',{method:'POST',headers:{'Content-Type':'appli
 body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
 return await r.json()}
-async function indexPending(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs-v3')){try{const fc=await imgOfData(p.full,1920);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
+let _indexing=null;function indexPending(){return _indexing||(_indexing=indexPendingRun().finally(()=>_indexing=null))}
+async function indexPendingRun(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs-v4'||p.clipModel!=='mobileclip2-s0-clip-v4')){try{const fc=await imgOfData(p.full,1920);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.clipModel=r.clip_model||'mobileclip2-s0-clip-v4';p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
-const sim=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+const sim=(a,b)=>{let d=0,na=0,nb=0;for(let i=0;i<Math.min(a.length,b.length);i++){d+=a[i]*b[i];na+=a[i]*a[i];nb+=b[i]*b[i]}return d/((Math.sqrt(na)*Math.sqrt(nb))||1)};
 function faceTh(){const v=parseFloat(localStorage.getItem('pv-face-threshold'));return isNaN(v)?.34:Math.min(.42,Math.max(.26,v))}
 function cluster(){ // agglomerative average-linkage >=0.34 (EdgeFace: same 0.40+, cross ~0); tiny faces never seed/bridge
 const named=people.filter(p=>p.name&&(p.members||[]).some(m=>m.length===512));
@@ -183,7 +184,7 @@ let ranked=null,prompts=[],teachPrompts=[];
 async function teachWho(key,choice,simv,photoId){status('re-reading face…');
 try{const p=photos.find(x=>x.id===photoId); // hi-res re-read: server aligns + flip-averages embedding
 if(p){const fc=await imgOfData(p.full,1920),r=await embed(fc.toDataURL('image/jpeg',.92));
-p.faces=r.faces;p.clip=r.clip_embedding;p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p)}}catch(e){}
+p.faces=r.faces;p.clip=r.clip_embedding;p.clipModel=r.clip_model||'mobileclip2-s0-clip-v4';p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p)}}catch(e){}
 const t=JSON.parse(localStorage.getItem('pv-teach')||'{}');t[key]=choice;localStorage.setItem('pv-teach',JSON.stringify(t));
 // few-shot threshold training: positive below threshold lowers it, "someone new" near it raises it
 let th=faceTh();if(choice!=='new'&&simv<th)th=Math.max(.26,simv-.02);
@@ -199,20 +200,23 @@ for(const c of people){if(c.name&&low.includes(c.name.toLowerCase())){sel.add(c.
 q=q.replace(/\b(me|photos?|images?|show|all|of|in|the|with)\b/gi,' ').replace(/\s+/g,' ').trim();
 if(!q){render();return}
 try{status('searching meaning…');
-let v=JSON.parse(localStorage.getItem('pv-text-mc2-'+q.toLowerCase())||'null');
+if(!localStorage.getItem('pv-clip-v4')){Object.keys(localStorage).filter(k=>/pv-(text|proto)-/.test(k)).forEach(k=>localStorage.removeItem(k));localStorage.setItem('pv-clip-v4','1')}
+await indexPending();
+let v=JSON.parse(localStorage.getItem('pv-text-mc2v4-'+q.toLowerCase())||'null');if(!v||v.length!==512)v=null;
 if(!v){const r=await fetch(api()+'/text-embed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:q})});
 if(!r.ok)throw new Error('semantic API '+r.status);
-v=(await r.json()).embedding;try{localStorage.setItem('pv-text-mc2-'+q.toLowerCase(),JSON.stringify(v))}catch(e){}}
-const proto=JSON.parse(localStorage.getItem('pv-proto-mc2-'+q.toLowerCase())||'null');
-if(proto){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)}
-let pool=photos.filter(p=>p.clip);
+v=(await r.json()).embedding;try{localStorage.setItem('pv-text-mc2v4-'+q.toLowerCase(),JSON.stringify(v))}catch(e){}}
+const proto=JSON.parse(localStorage.getItem('pv-proto-mc2v4-'+q.toLowerCase())||'null');
+if(proto&&proto.length===512){v=v.map((x,i)=>x+.3*proto[i]);const n=Math.hypot(...v);v=v.map(x=>x/n)}
+let pool=photos.filter(p=>p.clip&&p.clip.length===512&&p.clipModel==='mobileclip2-s0-clip-v4');
 if(sel.size)pool=pool.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id)));
-ranked=pool.map(p=>({p,s:sim(v,p.clip)})).sort((a,b)=>b.s-a.s);
+const all=pool.map(p=>({p,s:sim(v,p.clip)})).sort((a,b)=>b.s-a.s);const best=all[0]?.s??0;
+ranked=all.filter(x=>x.s>=Math.max(.10,best-.055)&&x.s>=best*.62);if(!ranked.length)ranked=all.slice(0,3);
 prompts=ranked.length&&ranked[0].s<.18?ranked.slice(0,3).map(x=>({photo_id:x.p.id,query:q,score:x.s,question:`Is this “${q}”? (${x.s.toFixed(2)})`})):[];
 status(ranked.length?'best match '+ranked[0].s.toFixed(2)+(ranked[0].s<.18?' — not sure, teach me below':''):'no indexed photos yet — add photos / wait for indexing');render()}
 catch(e){status(e.message)}}
 async function teach(pid,query,yes){const p=photos.find(x=>x.id===pid);if(!p||!p.clip)return;
-const key='pv-proto-mc2-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
+const key='pv-proto-mc2v4-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
 proto=proto.map((x,i)=>x+(yes?.25:-.25)*p.clip[i]);const n=Math.hypot(...proto)||1;
 localStorage.setItem(key,JSON.stringify(proto.map(x=>x/n)));
 prompts=prompts.filter(x=>x.photo_id!==pid);status(yes?'learned ✓':'noted ✓');render();
