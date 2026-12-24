@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v10-decoupled · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v11-namedsearch · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -291,12 +291,19 @@ if(choice==='new'&&simv>=th-.06)th=Math.min(.42,simv+.02);
 localStorage.setItem('pv-face-threshold',th.toFixed(3));
 fetch(api()+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'face',photo_id:photoId,label:choice==='new'?'new':'person'})}).catch(()=>{});
 cluster();render();status(choice==='new'?'someone new ✓ learned':'clustered ✓ learned')}
-async function search(){view='results';ranked=null;prompts=[];render();
+function parseSearch(q){const ids=[];let text=' '+q.trim()+' ';
+for(const c of [...people].filter(c=>c.name).sort((a,b)=>b.name.length-a.name.length)){
+const re=new RegExp('\\b'+c.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
+if(re.test(text)){ids.push(c.id);text=text.replace(re,' ')}}
+text=text.replace(/^\s*(show|all|of|me)\b/gi,' ')
+.replace(/\b(photos?|images?)\s+of\b/gi,' ')
+.replace(/^\s*(in|with|wearing)\b/i,' ').replace(/\s+/g,' ').trim();
+return{ids,text}}
+async function search(){view='results';ranked=null;prompts=[];
 let q=$('q').value.trim();const low=q.toLowerCase();
-if(!q||['all photos','everything'].includes(low))return;
-// person names / 'me' in query select that cluster, rest is semantic text
-for(const c of people){if(c.name&&low.includes(c.name.toLowerCase())){sel.add(c.id);q=q.replace(new RegExp(c.name,'i'),' ')}}
-q=q.replace(/\b(me|photos?|images?|show|all|of|in|the|with)\b/gi,' ').replace(/\s+/g,' ').trim();
+if(!q||['all photos','everything'].includes(low)){sel.clear();render();return}
+// named person in query = that cluster only; no name = all photos
+const parsed=parseSearch(q);sel=new Set(parsed.ids);q=parsed.text;render();
 if(!q){render();return}
 try{status('searching meaning…');
 if(!localStorage.getItem('pv-clip-v4')){Object.keys(localStorage).filter(k=>/pv-(text|proto)-/.test(k)).forEach(k=>localStorage.removeItem(k));localStorage.setItem('pv-clip-v4','1')}
@@ -335,7 +342,13 @@ function personLabel(c){if(c.name)return c.name;const mp=mainPeople(),op=otherPe
 function overlapNote(c){const mine=new Set(strictPhotos(c.id).map(p=>p.id));let best=null;
 for(const o of mainPeople()){if(o.id===c.id)continue;const n=strictPhotos(o.id).filter(p=>mine.has(p.id)).length;
 if(n&&(!best||n>best.n||(n===best.n&&n===mine.size&&strictPhotos(o.id).length>strictPhotos(best.o.id).length)))best={o,n}}return best?` · with ${personLabel(best.o)} in ${best.n}`:''}
-function chipHtml(c,i){const n=strictPhotos(c.id).length;return `<button class="chip ${sel.has(c.id)?'sel':''}" onclick="toggle('${c.id}')"><span class="ava" data-ava="${c.id}">${(c.name||'P')[0]}</span><span>${personLabel(c)} · ${n} photo${n==1?'':'s'}<small style="display:block;font-size:14px">${overlapNote(c).replace(/^ · /,'')||'only this person'}</small></span></button>`}
+function chipHtml(c,i){const n=strictPhotos(c.id).length;return `<span class="chip ${sel.has(c.id)?'sel':''}" style="cursor:pointer" onclick="toggle('${c.id}')"><span class="ava" data-ava="${c.id}">${(c.name||'P')[0]}</span><span>${personLabel(c)} · ${n} photo${n==1?'':'s'}<small style="display:block;font-size:14px">${overlapNote(c).replace(/^ · /,'')||'only this person'}</small></span><button title="Name this person" aria-label="Name ${personLabel(c)}" style="border:0;background:none;font-size:17px;padding:6px;cursor:pointer" onclick="event.stopPropagation();renamePerson('${c.id}')">✎</button></span>`}
+async function renamePerson(id){const c=people.find(x=>x.id===id);if(!c)return;
+const name=(prompt('Name this person',c.name||'')||'').trim();if(!name)return;
+const dup=people.find(x=>x.id!==id&&x.name&&x.name.toLowerCase()===name.toLowerCase());
+if(dup){dup.members.push(...c.members);await put('people',dup);sel=new Set([dup.id])}
+else{c.name=name;await put('people',c);sel=new Set([c.id])}
+cluster();view='results';render();status(name+' · '+strictPhotos([...sel][0]).length+' photos — search “'+name+' in black jacket”')}
 function paintAvatars(){document.querySelectorAll('[data-ava]').forEach(el=>{const id=el.dataset.ava;let best=null;
 for(const p of photos)for(const f of p.faces||[]){if(f.cluster!==id)continue;
 const q=(f.rel_w||(f.bbox?p.faceW?f.bbox[2]/p.faceW:0:0))*(f.score||.5);
