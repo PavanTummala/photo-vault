@@ -101,7 +101,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v2 · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v3-binary · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -116,6 +116,13 @@ r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
 const tx=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const all=s=>new Promise(r=>{const o=[];tx(s).openCursor().onsuccess=e=>{const c=e.target.result;c?(o.push(c.value),c.continue()):r(o)}});
 const put=(s,v)=>new Promise(r=>tx(s,'readwrite').put(v).onsuccess=r);
+// Binary storage only: IndexedDB structured-clones Blobs at 1x bytes.
+// dataURL/base64 strings cost 4/3x and were a root cause of vault bloat.
+const _srcCache=new WeakMap();
+function srcOf(v){if(!v)return '';if(typeof v==='string')return v;
+if(!_srcCache.has(v))_srcCache.set(v,URL.createObjectURL(v));return _srcCache.get(v)}
+const thumbUrl=p=>srcOf(p.thumb);
+const sizeOf=v=>!v?0:(v instanceof Blob?v.size:dataBytes(v));
 async function enter(){$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('tabs').classList.remove('hidden');
 await idb();photos=await all('photos');people=await all('people');cluster();render();health();migrateTiles().then(indexPending)}
 async function health(){status('waking face server…');for(let i=0;i<18;i++){try{const r=await fetch(api()+'/health');if(r.ok){status('');return}}catch(e){}await new Promise(r=>setTimeout(r,5000))}status('face API unreachable — retrying on add')}
@@ -128,38 +135,46 @@ const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('
 c.width=im.width*sc;c.height=im.height*sc;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);return c}
 const TILE=640;
 const enc=(c,f,q)=>new Promise(r=>c.toBlob(b=>r(b&&b.type===f?b:null),f,q));
-// iOS canvas AVIF encode can return PNG or near-lossless huge blobs: probe actual
-// type AND size per tile, keep smallest of AVIF/WebP/JPEG. Never trust format name.
+// ROOT CAUSE: no browser canvas encodes AVIF; Safari canvas encodes neither
+// AVIF nor WebP (WebKit WONTFIX). Unsupported types silently return PNG
+// (lossless, ~4x JPEG) per HTML spec. Probe each codec once, use only real
+// encoders: iOS Safari -> JPEG tiles, Chrome/Firefox -> WebP tiles.
+const _codecOk={};
+async function canEncode(f){if(f in _codecOk)return _codecOk[f];
+const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');
+const g=x.createLinearGradient(0,0,32,32);g.addColorStop(0,'#c33');g.addColorStop(1,'#36c');
+x.fillStyle=g;x.fillRect(0,0,32,32);_codecOk[f]=!!await enc(c,f,.8);return _codecOk[f]}
+async function tileCandidates(){const all=[['image/avif',.55],['image/webp',.8],['image/jpeg',.8]],out=[];
+for(const c of all)if(await canEncode(c[0]))out.push(c);return out.length?out:[['image/jpeg',.8]]}
 async function encodeTiles(big,jpeg92){
- const cands=[['image/avif',.55],['image/webp',.8],['image/jpeg',.82]];
- let tiles=[],total=0;
+ const cands=await tileCandidates();let tiles=[],total=0;
  for(let y=0;y<big.height;y+=TILE)for(let x=0;x<big.width;x+=TILE){
   const w=Math.min(TILE,big.width-x),h=Math.min(TILE,big.height-y),c=document.createElement('canvas');
   c.width=w;c.height=h;c.getContext('2d').drawImage(big,x,y,w,h,0,0,w,h);
   let best=null;for(const[f,q]of cands){const b=await enc(c,f,q);if(b&&(!best||b.size<best.size))best=b}
-  total+=best.size;tiles.push({x,y,w,h,fmt:best.type,bytes:best.size,data:await blobUrl(best)})}
+  total+=best.size;tiles.push({x,y,w,h,fmt:best.type,blob:best})}
  // hard guard: sealed tiles must beat plain JPEG q92, else drop quality
- if(jpeg92&&total>jpeg92*.92){const t2=await encodeTilesQ(big,.72);if(t2.total<total)return t2.tiles}
+ if(jpeg92&&total>jpeg92*.85){const t2=await encodeTilesQ(big,.7);if(t2.total<total)return t2.tiles}
  return tiles}
 async function encodeTilesQ(big,q){const tiles=[];let total=0;
  for(let y=0;y<big.height;y+=TILE)for(let x=0;x<big.width;x+=TILE){
   const w=Math.min(TILE,big.width-x),h=Math.min(TILE,big.height-y),c=document.createElement('canvas');
   c.width=w;c.height=h;c.getContext('2d').drawImage(big,x,y,w,h,0,0,w,h);
   const b=await enc(c,'image/jpeg',q);total+=b.size;
-  tiles.push({x,y,w,h,fmt:b.type,bytes:b.size,data:await blobUrl(b)})}
+  tiles.push({x,y,w,h,fmt:b.type,blob:b})}
  return{tiles,total}}
-function blurOf(big){const c=document.createElement('canvas'),sc=32/Math.max(big.width,big.height);
-c.width=Math.max(1,Math.round(big.width*sc));c.height=Math.max(1,Math.round(big.height*sc));
-c.getContext('2d').drawImage(big,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
+async function thumbBlob(big){const sc=Math.min(1,320/Math.max(big.width,big.height));
+const c=document.createElement('canvas');c.width=Math.round(big.width*sc);c.height=Math.round(big.height*sc);
+c.getContext('2d').drawImage(big,0,0,c.width,c.height);return await enc(c,'image/jpeg',.75)}
 async function addFiles(fs){for(const f of fs){status('sealing tiles…');
-const big=await imgOf(f,2560),thumb=await imgOf(f,640),jpeg92=dataBytes(big.toDataURL('image/jpeg',.92)),tiles=await encodeTiles(big,jpeg92);
-const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:thumb.toDataURL('image/jpeg',.82),
-blur:blurOf(big),tiles,tileFmt:tiles[0]?.fmt,jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
+const big=await imgOf(f,2560),jpeg92=dataBytes(big.toDataURL('image/jpeg',.92)),tiles=await encodeTiles(big,jpeg92);
+const p={id:crypto.randomUUID(),name:f.name,date:f.lastModified,thumb:await thumbBlob(big),
+tiles,tileFmt:tiles[0]?.fmt,jpeg92,orig:f.size,origSize:f.size,faces:null,w:big.width,h:big.height};
 photos.push(p);await put('photos',p)}status('');render();indexPending()}
 // lazy recall: stitch sealed tiles only when needed (share/index), never stored decoded
 const _tileImg=new Map(),_recalled=new Map();
 function tileImage(p,t){const k=p.id+':'+t.x+','+t.y;if(_tileImg.has(k))return _tileImg.get(k);
-const pr=new Promise((r,j)=>{const im=new Image();im.onload=()=>r(im);im.onerror=j;im.src=t.data});
+const pr=new Promise((r,j)=>{const im=new Image();im.onload=()=>r(im);im.onerror=j;im.src=t.blob?srcOf(t.blob):t.data});
 _tileImg.set(k,pr);return pr}
 async function stitch(p,max){if(p.full&&!p.tiles)return imgOfData(p.full,max||9999);
 const sc=Math.min(1,(max||9999)/Math.max(p.w,p.h)),c=document.createElement('canvas');
@@ -167,10 +182,23 @@ c.width=Math.round(p.w*sc);c.height=Math.round(p.h*sc);const x=c.getContext('2d'
 for(const t of p.tiles||[])x.drawImage(await tileImage(p,t),t.x*sc,t.y*sc,t.w*sc,t.h*sc);
 return c}
 async function fullData(p,max,q){return (await stitch(p,max)).toDataURL('image/jpeg',q||.92)}
-// migrate old full-JPEG photos to tile blob in background
-async function migrateTiles(){for(const p of photos.filter(p=>p.tiles&&blobBytes(p)>(p.jpeg92||p.orig||1e18))){try{const big=await stitch(p);_tileImg.clear();p.tiles=await encodeTiles(big,p.jpeg92);p.tileFmt=p.tiles[0]?.fmt;await put('photos',p);render();if(!$('storage').classList.contains('hidden'))diag()}catch(e){}}for(const p of photos.filter(p=>!p.orig&&!p.origSize&&(p.jpeg92||p.full))){p.orig=p.jpeg92||dataBytes(p.full);p.origSize=p.orig;await put('photos',p)}for(const p of photos.filter(p=>p.full&&!p.tiles)){try{
-const big=await imgOfData(p.full,2560);p.orig=p.orig||p.origSize||p.originalSize||p.size||dataBytes(p.full);p.origSize=p.orig;p.tiles=await encodeTiles(big,p.jpeg92||dataBytes(p.full));p.blur=blurOf(big);
-p.tileFmt=p.tiles[0]?.fmt;p.jpeg92=p.jpeg92||dataBytes(p.full);delete p.full;await put('photos',p);render();if(!$('storage').classList.contains('hidden'))diag()}catch(e){}}}
+// Migrate every legacy representation to ONE binary tile set + one small
+// thumb Blob: PNG/dataURL tiles, full JPEG, blur+thumb duplicates all go.
+// Errors surface in status instead of silently leaving bloated tiles behind
+// (the old migration called an undefined helper and swallowed the failure).
+async function migrateTiles(){let changed=0;
+for(const p of photos){const legacy=p.full||p.blur||typeof p.thumb==='string'||
+ (p.tiles||[]).some(t=>t.data||!t.blob)||(p.tiles&&blobBytes(p)>(p.jpeg92||Infinity));
+ if(!legacy)continue;
+ try{status('shrinking vault…');const big=await stitch(p);_tileImg.clear();
+  p.orig=p.orig||p.origSize||p.originalSize||p.size||p.jpeg92||dataBytes(p.full);p.origSize=p.orig;
+  p.jpeg92=p.jpeg92||dataBytes(big.toDataURL('image/jpeg',.92));
+  p.tiles=await encodeTiles(big,p.jpeg92);p.tileFmt=p.tiles[0]?.fmt;
+  p.thumb=await thumbBlob(big);delete p.full;delete p.blur;
+  await put('photos',p);changed++;render();
+  if(!$('storage').classList.contains('hidden'))diag()}
+ catch(e){status('shrink failed: '+e.message);return}}
+if(changed)status('vault shrunk ✓')}
 async function embed(dataUrl){if(!api())throw new Error('Set Face API URL in Storage first');
 status('waking face server…');
 for(let i=0;i<12;i++){try{const h=await fetch(api()+'/health');if(h.ok)break}catch(e){}await new Promise(r=>setTimeout(r,5000))}
@@ -179,7 +207,7 @@ body:JSON.stringify({image_base64:dataUrl.split(',')[1]})});
 if(!r.ok)throw new Error('face API '+r.status+' '+(await r.text()).slice(0,120));
 return await r.json()}
 let _indexing=null;function indexPending(){return _indexing||(_indexing=indexPendingRun().finally(()=>_indexing=null))}
-async function indexPendingRun(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs-v4'||p.clipModel!=='mobileclip2-s0-clip-v4')){try{const fc=await stitch(p,1920);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces;p.clip=r.clip_embedding;p.clipModel=r.clip_model||'mobileclip2-s0-clip-v4';p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
+async function indexPendingRun(){for(const p of photos.filter(p=>!p.faces||!p.clip||p.model!=='mobileclip2-s0+edgeface-xs-v4'||p.clipModel!=='mobileclip2-s0-clip-v4')){try{const fc=await stitch(p,1920);p.faceW=fc.width;const r=await embed(fc.toDataURL('image/jpeg',.88));p.faces=r.faces.map(f=>({...f,embedding:Float32Array.from(f.embedding)}));p.clip=Float32Array.from(r.clip_embedding);p.clipModel=r.clip_model||'mobileclip2-s0-clip-v4';p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p);cluster();render()}
 catch(e){status(e.message);return}}cluster();render()}
 async function imgOfData(src,max){const im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});const sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 const sim=(a,b)=>{let d=0,na=0,nb=0;for(let i=0;i<Math.min(a.length,b.length);i++){d+=a[i]*b[i];na+=a[i]*a[i];nb+=b[i]*b[i]}return d/((Math.sqrt(na)*Math.sqrt(nb))||1)};
@@ -228,12 +256,12 @@ const rep=[...b.items].sort((u,v)=>(v.f.prominence||v.f.quality||0)-(u.f.promine
 teachPrompts.push({photoId:rep.p.id,key,sim:cands[0].sim,candidates:cands,bbox:rep.f.bbox_rel})}}
 people=cs.filter(c=>c.items.length).map(c=>{c.photos=[...new Set(c.items.map(i=>i.p.id))];
 for(const i of c.items)i.f.cluster=c.id;delete c.items;return c});
-try{tx('people','readwrite').clear()}catch(e){}people.forEach(c=>put('people',c))}
+try{tx('people','readwrite').clear()}catch(e){}people.filter(c=>c.name).forEach(c=>put('people',c))}
 async function addPerson(){try{const f=$('pfile').files[0],name=$('pname').value.trim();
 if(!f||!name)throw new Error('Photo and name required');
 const c=await imgOf(f,1600),faces=(await embed(c.toDataURL('image/jpeg',.85))).faces;
 if(!faces.length)throw new Error('No face found — try a clearer photo');
-const e=(faces.filter(f=>f.clear).sort((a,b)=>(b.prominence||0)-(a.prominence||0))[0]||faces[0]).embedding;let best=null,bs=.34;
+const e=Float32Array.from((faces.filter(f=>f.clear).sort((a,b)=>(b.prominence||0)-(a.prominence||0))[0]||faces[0]).embedding);let best=null,bs=.34;
 for(const cl of people){const s=cl.members.reduce((t,m)=>t+sim(e,m),0)/cl.members.length;if(s>bs){bs=s;best=cl}}
 if(best){best.name=name;best.members.push(e)}else{best={id:crypto.randomUUID(),name,members:[e],photos:[]};people.push(best)}
 await put('people',best);cluster();addPersonDlg.close();sel=new Set([best.id]);view='results';render();status(name+' · '+strictPhotos(best.id).length+' photos')}catch(e){$('perr').textContent=e.message}}
@@ -243,7 +271,7 @@ let ranked=null,prompts=[],teachPrompts=[];
 async function teachWho(key,choice,simv,photoId){status('re-reading face…');
 try{const p=photos.find(x=>x.id===photoId); // hi-res re-read: server aligns + flip-averages embedding
 if(p){const fc=await stitch(p,1920),r=await embed(fc.toDataURL('image/jpeg',.92));
-p.faces=r.faces;p.clip=r.clip_embedding;p.clipModel=r.clip_model||'mobileclip2-s0-clip-v4';p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p)}}catch(e){}
+p.faces=r.faces.map(f=>({...f,embedding:Float32Array.from(f.embedding)}));p.clip=Float32Array.from(r.clip_embedding);p.clipModel=r.clip_model||'mobileclip2-s0-clip-v4';p.model=r.model;p.subtitle=r.subtitle;p.tags=r.tags;await put('photos',p)}}catch(e){}
 const t=JSON.parse(localStorage.getItem('pv-teach')||'{}');t[key]=choice;localStorage.setItem('pv-teach',JSON.stringify(t));
 // few-shot threshold training: positive below threshold lowers it, "someone new" near it raises it
 let th=faceTh();if(choice!=='new'&&simv<th)th=Math.max(.26,simv-.02);
@@ -275,7 +303,7 @@ prompts=ranked.length&&ranked[0].s<.18?ranked.slice(0,3).map(x=>({photo_id:x.p.i
 status(ranked.length?'best match '+ranked[0].s.toFixed(2)+(ranked[0].s<.18?' — not sure, teach me below':''):'no indexed photos yet — add photos / wait for indexing');render()}
 catch(e){status(e.message)}}
 async function teach(pid,query,yes){const p=photos.find(x=>x.id===pid);if(!p||!p.clip)return;
-const key='pv-proto-mc2v4-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||p.clip.map(()=>0);
+const key='pv-proto-mc2v4-'+query.toLowerCase();let proto=JSON.parse(localStorage.getItem(key)||'null')||Array.from(p.clip,()=>0);
 proto=proto.map((x,i)=>x+(yes?.25:-.25)*p.clip[i]);const n=Math.hypot(...proto)||1;
 localStorage.setItem(key,JSON.stringify(proto.map(x=>x/n)));
 prompts=prompts.filter(x=>x.photo_id!==pid);status(yes?'learned ✓':'noted ✓');render();
@@ -306,7 +334,7 @@ const side=Math.max(w*im.width,h*im.height)*1.7,cx=(x+w/2)*im.width,cy=(y+h/2)*i
 const c=document.createElement('canvas');c.width=c.height=96;
 c.getContext('2d').drawImage(im,cx-side/2,cy-side/2,side,side,0,0,96,96);
 el.style.backgroundImage=`url(${c.toDataURL('image/jpeg',.85)})`;el.style.backgroundSize='cover';el.textContent=''};
-im.src=p.thumb})}
+im.src=thumbUrl(p)})}
 function results(){let r=ranked?ranked.map(x=>x.p):photos;
 if(sel.size)r=r.filter(p=>[...sel].every(id=>(p.faces||[]).some(f=>f.cluster===id))); // strict: indexed face in every selected cluster
 return r}
@@ -314,7 +342,7 @@ function paintTeachCrops(){document.querySelectorAll('[data-teachcrop]').forEach
 const p=t&&photos.find(x=>x.id===t.photoId);if(!p||!t.bbox)return;const im=new Image();im.onload=()=>{
 const[x,y,w,h]=t.bbox,side=Math.max(w*im.width,h*im.height)*1.7,cx=(x+w/2)*im.width,cy=(y+h/2)*im.height;
 const c=document.createElement('canvas');c.width=c.height=144;
-c.getContext('2d').drawImage(im,cx-side/2,cy-side/2,side,side,0,0,144,144);el.src=c.toDataURL('image/jpeg',.88)};im.src=p.thumb})}
+c.getContext('2d').drawImage(im,cx-side/2,cy-side/2,side,side,0,0,144,144);el.src=c.toDataURL('image/jpeg',.88)};im.src=thumbUrl(p)})}
 function render(){$('api').value=api();
 $('home').classList.toggle('hidden',view!=='home'||!$('storage').classList.contains('hidden'));
 $('results').classList.toggle('hidden',view!=='results'||!$('storage').classList.contains('hidden'));
@@ -327,7 +355,7 @@ $('otherwrap').innerHTML=op.length?`<button class="other" onclick="showOther=!sh
 $('teachwrap').innerHTML=teachPrompts.map((t,ti)=>{const p=photos.find(x=>x.id===t.photoId);if(!p)return'';
 const opts=t.candidates.map(c=>{const cl=people.find(x=>c.clusterPhotos.some(id=>x.photos.includes(id)));if(!cl)return'';
 return `<button class="opt" onclick="teachWho('${t.key}','${c.sig}',${c.sim},'${t.photoId}')"><span class="ava" data-ava="${cl.id}">${(cl.name||'P')[0]}</span>${personLabel(cl)} <small>${c.sim}</small></button>`}).join('');
-return `<div class="card teach"><div class="who"><img class="face" data-teachcrop="${ti}" src="${p.thumb}"><span>Who is this?<br><small>teach me — I learn from your pick</small></span></div>
+return `<div class="card teach"><div class="who"><img class="face" data-teachcrop="${ti}" src="${thumbUrl(p)}"><span>Who is this?<br><small>teach me — I learn from your pick</small></span></div>
 <div class="opts">${opts}<button class="opt" onclick="teachWho('${t.key}','new',${t.sim},'${t.photoId}')"><span class="ava">+</span>Someone new</button></div></div>`}).join('');
 paintTeachCrops();
 const yr=new Date().getFullYear();
@@ -362,7 +390,10 @@ wrap.append(d,acts(p));const sc=ranked?.find(x=>x.p.id===p.id)?.s;if(p.subtitle|
 function stroke(e,c,p,b,full){const r=c.getBoundingClientRect();
 (strokes[p.id]=strokes[p.id]||[]).push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);drawScratch(c,p,b,full)}
 async function drawScratch(c,p,b,full){const x=c.getContext('2d');
-const base=new Image();await new Promise(r=>{base.onload=r;base.src=p.blur||p.thumb});
+const baseImg=new Image();await new Promise(r=>{baseImg.onload=r;baseImg.src=thumbUrl(p)});
+const base=document.createElement('canvas');{const sc=24/Math.max(baseImg.width,baseImg.height);
+base.width=Math.max(1,Math.round(baseImg.width*sc));base.height=Math.max(1,Math.round(baseImg.height*sc));
+base.getContext('2d').drawImage(baseImg,0,0,base.width,base.height)}
 const cover=(ctx,src,sx,sy,sw,sh)=>{const sc=Math.max(c.width/(p.w||src.width),c.height/(p.h||src.height));
 const ox=(c.width-(p.w||src.width)*sc)/2,oy=(c.height-(p.h||src.height)*sc)/2;
 if(sx==null)ctx.drawImage(src,ox,oy,(p.w||src.width)*sc,(p.h||src.height)*sc);
@@ -377,8 +408,8 @@ const u=px*(p.w||1),v=py*(p.h||1),r=(p.w||1)*.1;
 return u+r>t.x&&u-r<t.x+t.w&&v+r>t.y&&v-r<t.y+t.h}));
 const sh=document.createElement('canvas');sh.width=c.width;sh.height=c.height;const sx2=sh.getContext('2d');
 if(touched.length){for(const t of touched)await(()=>{const sc=Math.max(c.width/p.w,c.height/p.h),ox=(c.width-p.w*sc)/2,oy=(c.height-p.h*sc)/2;return tileImage(p,t).then(im=>sx2.drawImage(im,ox+t.x*sc,oy+t.y*sc,t.w*sc,t.h*sc))})();
-_recalled.set(p.id,touched.reduce((a,t)=>a+(t.bytes||0),0))}
-else{const im=new Image();await new Promise(r=>{im.onload=r;im.src=p.full||p.thumb});cover(sx2,im)}
+_recalled.set(p.id,touched.reduce((a,t)=>a+(t.blob?t.blob.size:t.bytes||0),0))}
+else{const im=new Image();await new Promise(r=>{im.onload=r;im.src=p.full||thumbUrl(p)});cover(sx2,im)}
 sx2.globalCompositeOperation='destination-in';sx2.drawImage(m,0,0);x.drawImage(sh,0,0);
 const d=mx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=16)if(d[i])n++;
 b.textContent=Math.round(n/(d.length/16)*100)+'% revealed · '+touched.length+'/'+(p.tiles||[]).length+' tiles'}
@@ -394,7 +425,7 @@ a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.rev
 status('decoded · '+(p.w||'')+'×'+(p.h||''))}
 function fmtB(b){if(b>=1073741824)return (b/1073741824).toFixed(2)+' GB';if(b>=1048576)return (b/1048576).toFixed(1)+' MB';if(b>=1024)return Math.round(b/1024)+' KB';return Math.round(b)+' B'}
 const dataBytes=u=>u?Math.round((u.length-u.indexOf(',')-1)*.75):0;
-function blobBytes(p){return dataBytes(p.blur)+dataBytes(p.thumb)+(p.tiles||[]).reduce((a,t)=>a+(t.bytes||dataBytes(t.data)),0)+(p.tiles?0:dataBytes(p.full))}
+function blobBytes(p){return sizeOf(p.blur)+sizeOf(p.thumb)+(p.tiles||[]).reduce((a,t)=>a+(t.blob?t.blob.size:dataBytes(t.data)),0)+(p.tiles?0:dataBytes(p.full))}
 function diag(){const rows=photos.map(p=>{const comp=blobBytes(p);
 const jpeg=p.jpeg92||dataBytes(p.full)||comp;return {p,orig:p.orig||p.origSize||p.originalSize||p.size||jpeg,comp,jpeg,fmt:(p.tileFmt||'jpeg').replace('image/','').toUpperCase()}});
 const orig=rows.reduce((t,r)=>t+r.orig,0),comp=rows.reduce((t,r)=>t+r.comp,0),jpeg=rows.reduce((t,r)=>t+r.jpeg,0);
@@ -414,7 +445,7 @@ $('diag').innerHTML=photos.length?`
 <div>than gallery, over a month</div>
 <small>blur at rest · opened once a week · little revealed<br>${vsJpeg}% smaller than JPEG · ${monthVsJpeg}% less than Google-style compression monthly</small></div>
 <p class="cap">Each photo</p>
-${rows.map(r=>`<div class="srow"><img src="${r.p.thumb}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
+${rows.map(r=>`<div class="srow"><img src="${thumbUrl(r.p)}"><span class="nm">${(r.p.name||'photo').replace(/</g,'')}</span>
 <span class="sz">${fmtB(r.orig)} → ${fmtB(r.comp)} <span class="sv">${r.orig?Math.round((1-r.comp/r.orig)*100):0}%</span></span></div>`).join('')}`
 :'<p class="empty">No photos yet.</p>';
 const faces=photos.flatMap(p=>p.faces||[]);
@@ -422,7 +453,7 @@ const perPhoto=photos.map(p=>{const fs=p.faces||[];const cls=[...new Set(fs.map(
 const bg=fs.filter(f=>!isClear(p,f)).length;return `${(p.name||p.id.slice(0,8)).replace(/</g,'')} — ${fs.length-bg} clear: ${cls.filter(x=>x!=='unassigned').join(', ')||'none'}${bg?` · ${bg} background ignored`:''}`}).join('<br>');
 $('diagdetails').innerHTML=`<p>${photos.length} photos · ${faces.length} faces · ${people.length} people<br>
 <small>Strict membership: a photo counts for a person only if an indexed face in it belongs to that cluster.</small><br>
-${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: tiny blur + sealed ${rows[0]?.fmt||'AVIF'} tiles (640px), decoded only where scratched; share stitches JPEG q92</p>`}
+${perPhoto}<br>build ${BUILD}<br>Face API: ${api()}<br>Stored: one small thumb + sealed binary ${rows[0]?.fmt||'JPEG'} tiles (640px; Safari canvas cannot encode AVIF/WebP, Chrome uses WebP), decoded only where scratched; share stitches JPEG q92</p>`}
 async function clearVault(){if(!confirm('Clear ALL photos, people and caches in this browser and start fresh?'))return;
 await wipeAll();location.href=location.pathname+'?v=final'}
 </script></body></html>
