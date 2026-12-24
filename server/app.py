@@ -361,22 +361,18 @@ def avif_tiles(body,quality=60,tile=640,speed=6):
     im=ImageOps.exif_transpose(Image.open(io.BytesIO(body))).convert("RGB")
     im.thumbnail((2560,2560),Image.LANCZOS)
     jb=io.BytesIO(); im.save(jb,"JPEG",quality=92)
-    tiles=[]; total=0; mse=0.0; npix=0; t0=time.time()
-    for y in range(0,im.height,tile):
-        for x in range(0,im.width,tile):
-            crop=im.crop((x,y,min(im.width,x+tile),min(im.height,y+tile)))
-            b=io.BytesIO(); crop.save(b,"AVIF",quality=quality,speed=speed)
-            data=b.getvalue(); total+=len(data)
-            dec=Image.open(io.BytesIO(data)).convert("RGB")
-            a=np.asarray(crop,np.float64); d=np.asarray(dec.resize(crop.size),np.float64)
-            mse+=float(((a-d)**2).sum()); npix+=a.size
-            tiles.append({"x":x,"y":y,"w":crop.width,"h":crop.height,
-                "fmt":"image/avif","bytes":len(data),
-                "data_base64":base64.b64encode(data).decode()})
-    psnr=round(10*math.log10(255*255/(mse/npix)),2) if mse else 99.0
+    from concurrent.futures import ThreadPoolExecutor
+    t0=time.time()
+    def enc(xy):
+        x,y=xy; crop=im.crop((x,y,min(im.width,x+tile),min(im.height,y+tile)))
+        b=io.BytesIO(); crop.save(b,"AVIF",quality=quality,speed=speed); data=b.getvalue()
+        return {"x":x,"y":y,"w":crop.width,"h":crop.height,"fmt":"image/avif","bytes":len(data),"data_base64":base64.b64encode(data).decode()}
+    coords=[(x,y) for y in range(0,im.height,tile) for x in range(0,im.width,tile)]
+    with ThreadPoolExecutor(max_workers=4) as ex: tiles=list(ex.map(enc,coords))
+    total=sum(t["bytes"] for t in tiles)
     out={"tiles":tiles,"w":im.width,"h":im.height,"tile":tile,"quality":quality,
         "avif_bytes":total,"jpeg92_bytes":jb.tell(),
-        "smaller_pct":round(100*(1-total/jb.tell()),1),"psnr_db":psnr,
+        "smaller_pct":round(100*(1-total/jb.tell()),1),"psnr_db":None,
         "ms":round((time.time()-t0)*1000,1),"cache":"miss"}
     with _avif_lock:
         _avif_cache[key]=out
