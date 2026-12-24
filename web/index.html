@@ -115,7 +115,7 @@ dialog input{width:100%;border:1px solid var(--line);border-radius:999px;padding
 <div class="row" style="margin-top:10px"><button class="ghost" onclick="resetBlur()">Reset blur</button>
 <button class="ghost" onclick="viewer.close()">Close</button></div></dialog>
 <script>
-const BUILD='final-2026-12-25 · tiles-v21-pair · clip-v4 · edgeface-v4';
+const BUILD='final-2026-12-25 · tiles-v22-dedupe · clip-v4 · edgeface-v4';
 const $=id=>document.getElementById(id);
 async function wipeAll(){try{db&&db.close()}catch(e){}
 await new Promise(r=>{const q=indexedDB.deleteDatabase('pv');q.onsuccess=q.onerror=q.onblocked=()=>r()});
@@ -123,7 +123,7 @@ Object.keys(localStorage).filter(k=>k.startsWith('pv-')||k.startsWith('pv_')).fo
 try{sessionStorage.clear()}catch(e){}
 try{if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(e){}}
 if(new URLSearchParams(location.search).get('fresh')==='1'){wipeAll().then(()=>{history.replaceState(null,'',location.pathname+'?v=final');document.querySelector('.one').textContent='Fresh start — vault cleared. Add photos to begin.'})}
-addEventListener('DOMContentLoaded',()=>{const b=$('buildver');if(b)b.textContent='build '+BUILD;const b2=$('buildver2');if(b2)b2.textContent='build '+BUILD});let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false;
+addEventListener('DOMContentLoaded',()=>{const b=$('buildver');if(b)b.textContent='build '+BUILD;const b2=$('buildver2');if(b2)b2.textContent='build '+BUILD});let photos=[],people=[],sel=new Set(),cur=null,strokes={},view='home',showOther=false,showHidden=false;
 let db;const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('pv',1);
 r.onupgradeneeded=()=>{r.result.createObjectStore('photos',{keyPath:'id'});r.result.createObjectStore('people',{keyPath:'id'})};
 r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
@@ -551,7 +551,7 @@ h.has(sig)?h.delete(sig):h.add(sig);localStorage.setItem('pv-hidden-clusters',JS
 if(h.has(sig))sel.delete(id);render();status(h.has(sig)?personLabel(c)+' hidden':'shown again ✓')}
 function mainPeople(){return people.filter(c=>clusterHasReal(c)&&!isHidden(c))} // default: show ALL clusters
 function hiddenPeople(){return people.filter(c=>clusterHasReal(c)&&isHidden(c))}
-function otherPeople(){const m=new Set(mainPeople().map(c=>c.id));return people.filter(c=>!m.has(c.id))}
+function otherPeople(){const seen=new Set([...mainPeople(),...hiddenPeople()].map(c=>c.id));return people.filter(c=>!seen.has(c.id))} // each cluster once: main, hidden, or other — never two sections
 function strictPhotos(id){return photos.filter(p=>(p.faces||[]).some(f=>f.cluster===id))} // only indexed face in cluster counts
 function personLabel(c){return c.name||'Person '+(people.filter(x=>clusterHasReal(x)).indexOf(c)+1)}
 function overlapNote(c){const mine=new Set(strictPhotos(c.id).map(p=>p.id));let best=null;
@@ -592,7 +592,7 @@ $('people').innerHTML=mp.map(chipHtml).join('')+
 `<button class="chip add" onclick="addPersonDlg.showModal()">+ Add person</button>`+
 (mp.length?'':'<small style="width:100%">No people yet — add photos, faces cluster automatically.</small>');
 const hp=hiddenPeople();
-$('otherwrap').innerHTML=(hp.length?`<button class="other" onclick="showOther=!showOther;render()">Hidden · ${hp.length} · ${showOther?'hide':'show'}</button>`+(showOther?`<div class="people-rows" style="opacity:.55">${hp.map(chipHtml).join('')}</div>`:''):'')+(op.length?`<button class="other" onclick="showOther=!showOther;render()">Other faces · ${op.length} single-photo face${op.length==1?'':'s'} · ${showOther?'hide':'show'}</button>`+
+$('otherwrap').innerHTML=(hp.length?`<button class="other" onclick="showHidden=!showHidden;render()">Hidden · ${hp.length} · ${showHidden?'hide':'show'}</button>`+(showHidden?`<div class="people-rows" style="opacity:.55">${hp.map(chipHtml).join('')}</div>`:''):'')+(op.length?`<button class="other" onclick="showOther=!showOther;render()">Other faces · ${op.length} single-photo face${op.length==1?'':'s'} · ${showOther?'hide':'show'}</button>`+
 (showOther?`<div class="people-rows">${op.map((c,i)=>chipHtml(c,mp.length+i)).join('')}</div>`:''):'');
 $('teachwrap').innerHTML=teachPrompts.map((t,ti)=>{const p=photos.find(x=>x.id===t.photoId);if(!p)return'';
 const opts=t.candidates.map(c=>{const cl=people.find(x=>c.clusterPhotos.some(id=>x.photos.includes(id)));if(!cl)return'';
